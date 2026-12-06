@@ -1,0 +1,523 @@
+import { SkillPreferences, TaskCategory, TaskUrgency } from "./types";
+
+export interface StarterTaskTemplate {
+  title: string;
+  category: TaskCategory;
+  baseEffortPoints: number;
+  estimatedMinutes: number;
+  isInvisibleLabor: boolean;
+  urgency: TaskUrgency;
+}
+
+export interface HouseholdTemplate {
+  id: "newborn" | "working_couple" | "multigenerational";
+  name: string;
+  tagline: string;
+  icon: string;
+  defaultMembers: Array<{
+    name: string;
+    role: string;
+    avatarColor: string;
+    skillPreferences: SkillPreferences;
+  }>;
+  tasks: StarterTaskTemplate[];
+}
+
+export const HOUSEHOLD_TEMPLATES: HouseholdTemplate[] = [
+  {
+    id: "newborn",
+    name: "Newborn / Infant Household",
+    tagline: "Feeds, bottle runs, diaper logistics & invisible care planning",
+    icon: "🍼",
+    defaultMembers: [
+      {
+        name: "Maya",
+        role: "Partner",
+        avatarColor: "#6B8E78",
+        skillPreferences: {
+          baby_care: 5,
+          kitchen: 3,
+          cleaning: 2,
+          errands: 3,
+          admin_mental_load: 4,
+        },
+      },
+      {
+        name: "Alex",
+        role: "Partner",
+        avatarColor: "#C47457",
+        skillPreferences: {
+          baby_care: 4,
+          kitchen: 5,
+          cleaning: 4,
+          errands: 5,
+          admin_mental_load: 2,
+        },
+      },
+    ],
+    tasks: [
+      {
+        title: "Wash & sterilize baby bottles",
+        category: "baby_care",
+        baseEffortPoints: 20,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "Evening feeding & burping shift",
+        category: "baby_care",
+        baseEffortPoints: 30,
+        estimatedMinutes: 30,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "Check diaper & wipes inventory before weekend",
+        category: "admin_mental_load",
+        baseEffortPoints: 12,
+        estimatedMinutes: 10,
+        isInvisibleLabor: true,
+        urgency: "today",
+      },
+      {
+        title: "Unload dishwasher & wipe kitchen counters",
+        category: "kitchen",
+        baseEffortPoints: 22,
+        estimatedMinutes: 20,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Confirm 4-month pediatrician appointment & questions",
+        category: "admin_mental_load",
+        baseEffortPoints: 18,
+        estimatedMinutes: 15,
+        isInvisibleLabor: true,
+        urgency: "today",
+      },
+      {
+        title: "Restock diaper caddy & changing station",
+        category: "baby_care",
+        baseEffortPoints: 10,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Quick grocery & formula pickup",
+        category: "errands",
+        baseEffortPoints: 32,
+        estimatedMinutes: 35,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Prep overnight feeding station & water",
+        category: "baby_care",
+        baseEffortPoints: 15,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "Start baby laundry load (onesies & burp cloths)",
+        category: "cleaning",
+        baseEffortPoints: 18,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Empty diaper pail & take out kitchen trash",
+        category: "cleaning",
+        baseEffortPoints: 12,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Warm up easy dinner & pack tomorrow's snacks",
+        category: "kitchen",
+        baseEffortPoints: 28,
+        estimatedMinutes: 25,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Track next-size baby clothes to rotate in",
+        category: "admin_mental_load",
+        baseEffortPoints: 15,
+        estimatedMinutes: 15,
+        isInvisibleLabor: true,
+        urgency: "flexible",
+      },
+      {
+        title: "Fold clean laundry basket",
+        category: "cleaning",
+        baseEffortPoints: 25,
+        estimatedMinutes: 25,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Pay water & electric utility bills",
+        category: "admin_mental_load",
+        baseEffortPoints: 14,
+        estimatedMinutes: 10,
+        isInvisibleLabor: true,
+        urgency: "flexible",
+      },
+      {
+        title: "Vacuum living room rug & play mat",
+        category: "cleaning",
+        baseEffortPoints: 24,
+        estimatedMinutes: 20,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Drop off pharmacy refill pickup",
+        category: "errands",
+        baseEffortPoints: 20,
+        estimatedMinutes: 20,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Sanitize pacifiers & teething toys",
+        category: "baby_care",
+        baseEffortPoints: 10,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+    ],
+  },
+  {
+    id: "working_couple",
+    name: "Busy Working Couple",
+    tagline: "Weeknight meals, home resets, errands & shared admin",
+    icon: "🏡",
+    defaultMembers: [
+      {
+        name: "Jordan",
+        role: "Partner",
+        avatarColor: "#6B8E78",
+        skillPreferences: {
+          baby_care: 3,
+          kitchen: 5,
+          cleaning: 3,
+          errands: 2,
+          admin_mental_load: 4,
+        },
+      },
+      {
+        name: "Sam",
+        role: "Partner",
+        avatarColor: "#64749B",
+        skillPreferences: {
+          baby_care: 3,
+          kitchen: 2,
+          cleaning: 4,
+          errands: 5,
+          admin_mental_load: 3,
+        },
+      },
+    ],
+    tasks: [
+      {
+        title: "Cook weeknight dinner",
+        category: "kitchen",
+        baseEffortPoints: 34,
+        estimatedMinutes: 35,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "Load dishwasher & reset kitchen sink",
+        category: "kitchen",
+        baseEffortPoints: 18,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Plan 3 dinners & build shared grocery list",
+        category: "admin_mental_load",
+        baseEffortPoints: 20,
+        estimatedMinutes: 15,
+        isInvisibleLabor: true,
+        urgency: "today",
+      },
+      {
+        title: "Pick up fresh groceries for the week",
+        category: "errands",
+        baseEffortPoints: 35,
+        estimatedMinutes: 40,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Take out trash & sort recycling bins",
+        category: "cleaning",
+        baseEffortPoints: 12,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "Run & transfer laundry load",
+        category: "cleaning",
+        baseEffortPoints: 16,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Review monthly budget & autopay bills",
+        category: "admin_mental_load",
+        baseEffortPoints: 22,
+        estimatedMinutes: 20,
+        isInvisibleLabor: true,
+        urgency: "flexible",
+      },
+      {
+        title: "Quick bathroom vanity & mirror wipe-down",
+        category: "cleaning",
+        baseEffortPoints: 18,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Return online packages at drop-off counter",
+        category: "errands",
+        baseEffortPoints: 20,
+        estimatedMinutes: 20,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Schedule car oil change & tire rotation",
+        category: "admin_mental_load",
+        baseEffortPoints: 15,
+        estimatedMinutes: 10,
+        isInvisibleLabor: true,
+        urgency: "flexible",
+      },
+      {
+        title: "Water houseplants & check mail",
+        category: "cleaning",
+        baseEffortPoints: 10,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Vacuum main living area & hallway",
+        category: "cleaning",
+        baseEffortPoints: 24,
+        estimatedMinutes: 20,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Prep coffee & breakfast setup for tomorrow",
+        category: "kitchen",
+        baseEffortPoints: 10,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Coordinate weekend family dinner RSVP",
+        category: "admin_mental_load",
+        baseEffortPoints: 12,
+        estimatedMinutes: 10,
+        isInvisibleLabor: true,
+        urgency: "flexible",
+      },
+      {
+        title: "Change bed sheets & pillowcases",
+        category: "cleaning",
+        baseEffortPoints: 22,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+    ],
+  },
+  {
+    id: "multigenerational",
+    name: "Multi-Generational Home",
+    tagline: "Shared cooking, family logistics, childcare & caregiving",
+    icon: "🌿",
+    defaultMembers: [
+      {
+        name: "Priya",
+        role: "Parent",
+        avatarColor: "#6B8E78",
+        skillPreferences: {
+          baby_care: 4,
+          kitchen: 4,
+          cleaning: 3,
+          errands: 3,
+          admin_mental_load: 5,
+        },
+      },
+      {
+        name: "Devon",
+        role: "Partner",
+        avatarColor: "#C47457",
+        skillPreferences: {
+          baby_care: 4,
+          kitchen: 3,
+          cleaning: 4,
+          errands: 5,
+          admin_mental_load: 2,
+        },
+      },
+      {
+        name: "Nana Lin",
+        role: "Grandparent",
+        avatarColor: "#8A6E94",
+        skillPreferences: {
+          baby_care: 5,
+          kitchen: 5,
+          cleaning: 2,
+          errands: 1,
+          admin_mental_load: 3,
+        },
+      },
+    ],
+    tasks: [
+      {
+        title: "Prep family dinner & warm sides",
+        category: "kitchen",
+        baseEffortPoints: 35,
+        estimatedMinutes: 40,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "After-school snack & quiet storytime",
+        category: "baby_care",
+        baseEffortPoints: 20,
+        estimatedMinutes: 25,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "Clear table & run evening dishes",
+        category: "kitchen",
+        baseEffortPoints: 22,
+        estimatedMinutes: 20,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Coordinate weekly prescriptions & clinic visits",
+        category: "admin_mental_load",
+        baseEffortPoints: 24,
+        estimatedMinutes: 20,
+        isInvisibleLabor: true,
+        urgency: "today",
+      },
+      {
+        title: "Bulk grocery & produce market run",
+        category: "errands",
+        baseEffortPoints: 38,
+        estimatedMinutes: 45,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Sync shared family calendar for pickups",
+        category: "admin_mental_load",
+        baseEffortPoints: 16,
+        estimatedMinutes: 15,
+        isInvisibleLabor: true,
+        urgency: "today",
+      },
+      {
+        title: "Tidy shared living room & entryway shoes",
+        category: "cleaning",
+        baseEffortPoints: 15,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Pack next-day school lunches & water bottles",
+        category: "kitchen",
+        baseEffortPoints: 18,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Pharmacy pickup for family refills",
+        category: "errands",
+        baseEffortPoints: 22,
+        estimatedMinutes: 20,
+        isInvisibleLabor: false,
+        urgency: "today",
+      },
+      {
+        title: "Sort & start household towel laundry",
+        category: "cleaning",
+        baseEffortPoints: 18,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Check household pantry & paper goods stock",
+        category: "admin_mental_load",
+        baseEffortPoints: 12,
+        estimatedMinutes: 10,
+        isInvisibleLabor: true,
+        urgency: "flexible",
+      },
+      {
+        title: "Water porch garden & sweep steps",
+        category: "cleaning",
+        baseEffortPoints: 16,
+        estimatedMinutes: 15,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+      {
+        title: "Evening bedtime wind-down routine",
+        category: "baby_care",
+        baseEffortPoints: 26,
+        estimatedMinutes: 25,
+        isInvisibleLabor: false,
+        urgency: "now",
+      },
+      {
+        title: "Pay shared household internet & trash bill",
+        category: "admin_mental_load",
+        baseEffortPoints: 14,
+        estimatedMinutes: 10,
+        isInvisibleLabor: true,
+        urgency: "flexible",
+      },
+      {
+        title: "Wipe dining table & sanitize high-touch handles",
+        category: "cleaning",
+        baseEffortPoints: 12,
+        estimatedMinutes: 10,
+        isInvisibleLabor: false,
+        urgency: "flexible",
+      },
+    ],
+  },
+];
+
+export function getTemplateById(id: string): HouseholdTemplate {
+  return (
+    HOUSEHOLD_TEMPLATES.find((t) => t.id === id) ?? HOUSEHOLD_TEMPLATES[0]
+  );
+}

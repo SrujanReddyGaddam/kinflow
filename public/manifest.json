@@ -1,0 +1,18 @@
+{
+  "name": "KinFlow — Family Harmony & Load Balancing",
+  "short_name": "KinFlow",
+  "description": "Empathetic AI air-traffic controller for household chores, baby care, errands, and invisible mental load.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#557761",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Household {
+  id                 String   @id @default(cuid())
+  name               String
+  template           String   @default("newborn")
+  fairnessWindowDays Int      @default(14) @map("fairness_window_days")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  members        Member[]
+  tasks          Task[]
+  gratitudePings GratitudePing[]
+
+  @@map("households")
+}
+
+model Member {
+  id               String   @id @default(cuid())
+  householdId      String   @map("household_id")
+  name             String
+  role             String
+  avatarColor      String   @map("avatar_color")
+  skillPreferences String   @map("skill_preferences") // JSON map: category -> 1..5
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  household         Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  checkIns          DailyCheckIn[]
+  assignedTasks     Task[]          @relation("AssignedTasks")
+  sentGratitude     GratitudePing[] @relation("SentGratitude")
+  receivedGratitude GratitudePing[] @relation("ReceivedGratitude")
+
+  @@index([householdId])
+  @@map("members")
+}
+
+model DailyCheckIn {
+  id               String   @id @default(cuid())
+  memberId         String   @map("member_id")
+  date             String   // YYYY-MM-DD
+  energyLevel      Int      @map("energy_level") // 1-100
+  mood             String   // energized | steady | tired | overwhelmed
+  availableMinutes Int      @map("available_minutes")
+  notes            String   @default("")
+  mercyPassesToday Int      @default(0) @map("mercy_passes_today")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, date])
+  @@index([memberId, date])
+  @@map("daily_check_ins")
+}
+
+model Task {
+  id                   String    @id @default(cuid())
+  householdId          String    @map("household_id")
+  title                String
+  category             String    // baby_care | kitchen | cleaning | errands | admin_mental_load
+  baseEffortPoints     Int       @map("base_effort_points") // 5-50
+  estimatedMinutes     Int       @map("estimated_minutes")
+  isInvisibleLabor     Boolean   @default(false) @map("is_invisible_labor")
+  urgency              String    @default("today") // now | today | flexible
+  status               String    @default("unassigned") // unassigned | suggested | in_progress | completed | deferred
+  assignedToMemberId   String?   @map("assigned_to_member_id")
+  aiRationale          String?   @map("ai_rationale")
+  completedAt          DateTime? @map("completed_at")
+  actualWeightedPoints Float?    @map("actual_weighted_points")
+  passedByMemberIds    String    @default("[]") @map("passed_by_member_ids") // JSON string[]
+  bonusAppreciation    Boolean   @default(false) @map("bonus_appreciation")
+  createdAt            DateTime  @default(now()) @map("created_at")
+
+  household      Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  assignedTo     Member?         @relation("AssignedTasks", fields: [assignedToMemberId], references: [id], onDelete: SetNull)
+  gratitudePings GratitudePing[]
+
+  @@index([householdId, status])
+  @@index([assignedToMemberId])
+  @@map("tasks")
+}
+
+model GratitudePing {
+  id           String   @id @default(cuid())
+  householdId  String   @map("household_id")
+  fromMemberId String   @map("from_member_id")
+  toMemberId   String   @map("to_member_id")
+  message      String
+  taskId       String?  @map("task_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  household  Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  fromMember Member    @relation("SentGratitude", fields: [fromMemberId], references: [id], onDelete: Cascade)
+  toMember   Member    @relation("ReceivedGratitude", fields: [toMemberId], references: [id], onDelete: Cascade)
+  task       Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([householdId, createdAt])
+  @@map("gratitude_pings")
+}

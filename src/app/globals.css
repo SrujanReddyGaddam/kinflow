@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-soft: #f3ede4;
+  --ink-primary: #292524;
+  --ink-secondary: #57534e;
+  --ink-muted: #78716c;
+  --sage-primary: #557761;
+  --sage-soft: #e6efe9;
+  --terracotta: #c47457;
+  --terracotta-soft: #f6e8e1;
+  --indigo-muted: #58678c;
+  --indigo-soft: #eceff6;
+  --border-warm: #e8e0d4;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Plus Jakarta Sans", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Warm organic range slider styling */
+input[type="range"].kinflow-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type="range"].kinflow-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid #557761;
+  box-shadow: 0 2px 8px rgba(41, 37, 36, 0.16);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].kinflow-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type="range"].kinflow-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid #557761;
+  box-shadow: 0 2px 8px rgba(41, 37, 36, 0.16);
+  cursor: pointer;
+}
