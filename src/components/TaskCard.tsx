@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   CheckCircle2,
@@ -80,9 +81,25 @@ export function TaskCard({
   onHandToPartner,
   onEdit,
 }: TaskCardProps) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const cat = CATEGORY_META[task.category];
   const priorityMeta = PRIORITY_META[task.priority] ?? PRIORITY_META.normal;
-  const dueBadge = formatDueBadge(task.dueDate);
+  const dueBadge = mounted
+    ? formatDueBadge(task.dueDate)
+    : task.dueDate
+      ? {
+          label: `Due ${task.dueDate}`,
+          className: "bg-[#EEF1F7] text-[#41517A] border-[#D0D7EA]",
+        }
+      : null;
+  const isDueUrgent =
+    mounted &&
+    task.dueDate !== null &&
+    (getDaysUntilDueDate(task.dueDate) ?? 99) <= 1;
   const financialHint = isFinancialOrTimeSensitive(task.title);
 
   return (
@@ -93,7 +110,7 @@ export function TaskCard({
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.18 }}
       className={`group relative rounded-3xl border bg-white p-4 shadow-[0_3px_14px_rgba(41,37,36,0.03)] transition hover:shadow-[0_6px_20px_rgba(41,37,36,0.06)] ${
-        task.priority === "critical" || (dueBadge && getDaysUntilDueDate(task.dueDate)! <= 1)
+        task.priority === "critical" || isDueUrgent
           ? "border-[#E8C9BA] hover:border-[#D9AE99]"
           : "border-[#E8E0D4] hover:border-[#D7CCBC]"
       }`}

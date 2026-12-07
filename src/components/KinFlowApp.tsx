@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   BatteryCharging,
@@ -84,6 +84,11 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
   );
   const [activeTab, setActiveTab] = useState<ActiveTab>("today");
   const [todayScope, setTodayScope] = useState<"mine" | "both">("mine");
+  // Resolve local wall-clock Time-of-Day slot after mount to prevent UTC vs local SSR hydration mismatch
+  const [currentSlot, setCurrentSlot] = useState<TimeOfDaySlot | null>(null);
+  useEffect(() => {
+    setCurrentSlot(getCurrentTimeOfDaySlot());
+  }, []);
   // Collapsed by default so tasks are immediately above the fold!
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [showSprintModal, setShowSprintModal] = useState(false);
@@ -170,11 +175,9 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
     .filter((t) => t.recurrence !== "daily")
     .sort((a, b) => computeTaskImportanceScore(b) - computeTaskImportanceScore(a));
 
-  const currentSlot = getCurrentTimeOfDaySlot();
-  const orderedSlots: TimeOfDaySlot[] = [
-    currentSlot,
-    ...TIME_OF_DAY_SLOTS.filter((s) => s !== currentSlot),
-  ];
+  const orderedSlots: TimeOfDaySlot[] = currentSlot
+    ? [currentSlot, ...TIME_OF_DAY_SLOTS.filter((s) => s !== currentSlot)]
+    : [...TIME_OF_DAY_SLOTS];
 
   // Unassigned or paused routine tasks
   const poolRoutineTasks = dashboard.tasks
