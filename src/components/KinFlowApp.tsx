@@ -3,32 +3,46 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  BatteryCharging,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Coffee,
+  Eye,
+  HeartHandshake,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
+  ShoppingBag,
   Sliders,
+  SlidersHorizontal,
   Sparkles,
   Timer,
+  Users,
   Wand2,
 } from "lucide-react";
 import {
   CATEGORY_META,
   DashboardPayload,
+  MOOD_META,
   MoodState,
   SkillPreferences,
+  TaskBucket,
+  TaskCategory,
   TaskDTO,
+  TIME_OF_DAY_META,
+  TIME_OF_DAY_SLOTS,
+  TimeOfDaySlot,
 } from "@/lib/types";
-import { HarmonyPulseHeader } from "./HarmonyPulseHeader";
 import { DailyCheckInCard } from "./DailyCheckInCard";
 import { TaskCard } from "./TaskCard";
 import { GratitudeNudgeCard } from "./GratitudeNudgeCard";
 import { HouseholdFlowSection } from "./HouseholdFlowSection";
-import { QuickAddBar } from "./QuickAddBar";
+import { ParentsCareSection } from "./ParentsCareSection";
+import { UnifiedQuickAdd } from "./UnifiedQuickAdd";
 import { CoOpSprintModal } from "./CoOpSprintModal";
 import { PreferencesModal } from "./PreferencesModal";
 import { OnboardingFlow } from "./OnboardingFlow";
@@ -38,43 +52,68 @@ interface KinFlowAppProps {
   initialDashboard: DashboardPayload | null;
 }
 
+type ActiveTab = "today" | "family" | "supplies" | "completed";
+
 export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(
     initialDashboard
   );
   const [showOnboarding, setShowOnboarding] = useState(!initialDashboard);
-  const [activeMemberId, setActiveMemberId] = useState<string>(
-    initialDashboard?.members[0]?.id ?? ""
+
+  const appMembers = useMemo(
+    () =>
+      (dashboard?.members ?? []).filter((m) => m.usesApp !== false),
+    [dashboard]
   );
-  const [checkInOpen, setCheckInOpen] = useState(true);
+
+  const offlineMembers = useMemo(
+    () =>
+      (dashboard?.members ?? []).filter((m) => m.usesApp === false),
+    [dashboard]
+  );
+
+  const [activeMemberId, setActiveMemberId] = useState<string>(
+    initialDashboard?.members.find((m) => m.usesApp !== false)?.id ??
+      initialDashboard?.members[0]?.id ??
+      ""
+  );
+  const [activeTab, setActiveTab] = useState<ActiveTab>("today");
+  // Collapsed by default so tasks are immediately above the fold!
+  const [checkInOpen, setCheckInOpen] = useState(false);
   const [showSprintModal, setShowSprintModal] = useState(false);
   const [showPrefsModal, setShowPrefsModal] = useState(false);
   const [taskEditorState, setTaskEditorState] = useState<{
     mode: "create" | "edit";
     task: TaskDTO | null;
+    defaultBucket?: TaskBucket;
   } | null>(null);
-  const [showDeferredDrawer, setShowDeferredDrawer] = useState(false);
+  const [showPoolDrawer, setShowPoolDrawer] = useState(false);
   const [dismissedNudges, setDismissedNudges] = useState<Record<string, boolean>>({});
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
   const [isRebalancing, setIsRebalancing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    undoTaskId?: string;
+  } | null>(null);
 
-  const flashToast = (msg: string) => {
-    setToast(msg);
+  const flashToast = (message: string, undoTaskId?: string) => {
+    setToast({ message, undoTaskId });
     setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 3600);
+      setToast((curr) => (curr?.message === message ? null : curr));
+    }, 4500);
   };
 
   const activeMember = useMemo(() => {
     if (!dashboard) return null;
-    return (
-      dashboard.members.find((m) => m.id === activeMemberId) ??
-      dashboard.members[0] ??
-      null
-    );
-  }, [dashboard, activeMemberId]);
+    const pool = appMembers.length > 0 ? appMembers : dashboard.members;
+    return pool.find((m) => m.id === activeMemberId) ?? pool[0] ?? null;
+  }, [dashboard, appMembers, activeMemberId]);
+
+  const partnerMember = useMemo(() => {
+    if (!activeMember) return null;
+    return appMembers.find((m) => m.id !== activeMember.id) ?? null;
+  }, [appMembers, activeMember]);
 
   if (showOnboarding || !dashboard || !activeMember) {
     return (
@@ -82,35 +121,71 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
         onCancel={dashboard ? () => setShowOnboarding(false) : undefined}
         onComplete={(newDashboard) => {
           setDashboard(newDashboard);
-          setActiveMemberId(newDashboard.members[0]?.id ?? "");
+          setActiveMemberId(
+            newDashboard.members.find((m) => m.usesApp !== false)?.id ??
+              newDashboard.members[0]?.id ??
+              ""
+          );
           setShowOnboarding(false);
-          setCheckInOpen(true);
+          setCheckInOpen(false);
           flashToast(`Welcome to ${newDashboard.household.name} 🌿`);
         }}
       />
     );
   }
 
+  const memberNameMap = new Map(dashboard.members.map((m) => [m.id, m]));
   const activeCheckIn = dashboard.todayCheckIns[activeMember.id];
+  const activeEnergy = activeCheckIn?.energyLevel ?? 65;
+  const activeMood = activeCheckIn?.mood ?? "steady";
+  const activeMoodInfo = MOOD_META[activeMood];
+  const activeMins = activeCheckIn?.availableMinutes ?? 45;
+
   const privateNudge = !dismissedNudges[activeMember.id]
     ? dashboard.gratitudeNudges[activeMember.id]
     : null;
 
-  const myFocusTasks = dashboard.tasks.filter(
+  // Today's Routine tasks assigned to activeMember
+  const myTodayTasks = dashboard.tasks.filter(
     (t) =>
+      t.bucket !== "supplies_research" &&
       t.assignedToMemberId === activeMember.id &&
       (t.status === "suggested" || t.status === "in_progress")
   );
 
-  const deferredOrPoolTasks = dashboard.tasks.filter(
-    (t) => t.status === "deferred" || t.status === "unassigned"
+  // Unassigned or paused routine tasks
+  const poolRoutineTasks = dashboard.tasks.filter(
+    (t) =>
+      t.bucket !== "supplies_research" &&
+      (t.status === "deferred" || t.status === "unassigned")
   );
 
-  const completedTodayCount = dashboard.tasks.filter((t) => {
-    if (t.status !== "completed" || !t.completedAt) return false;
-    const completedDate = new Date(t.completedAt).toDateString();
-    return completedDate === new Date().toDateString();
-  }).length;
+  // Supplies, Costco, & Baby Research bucket (active items)
+  const suppliesResearchTasks = dashboard.tasks.filter(
+    (t) => t.bucket === "supplies_research" && t.status !== "completed"
+  );
+
+  // All completed tasks (sorted newest first)
+  const completedTasks = dashboard.tasks
+    .filter((t) => t.status === "completed")
+    .sort((a, b) => {
+      const ta = a.completedAt ? new Date(a.completedAt).getTime() : 0;
+      const tb = b.completedAt ? new Date(b.completedAt).getTime() : 0;
+      return tb - ta;
+    });
+
+  // Group myTodayTasks by Time of Day slot
+  const groupedBySlot = TIME_OF_DAY_SLOTS.map((slot) => ({
+    slot,
+    meta: TIME_OF_DAY_META[slot],
+    items: myTodayTasks.filter((t) => (t.timeOfDay || "anytime") === slot),
+  })).filter((g) => g.items.length > 0);
+
+  const pulseTone = {
+    in_flow: "bg-[#E6EFE9] text-[#2F5D44] border-[#CBE0D2]",
+    gentle_rebalance: "bg-[#F6EAE3] text-[#9A4E34] border-[#E6CFC3]",
+    rest_mode: "bg-[#ECEFF6] text-[#41517A] border-[#D0D7EA]",
+  }[dashboard.harmonyPulse.status];
 
   const handleCheckInSubmit = async (payload: {
     memberId: string;
@@ -132,10 +207,11 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       const data = await res.json();
       if (res.ok && data.dashboard) {
         setDashboard(data.dashboard);
+        setCheckInOpen(false);
         flashToast(
           payload.energyLevel < 35 || payload.mood === "overwhelmed"
             ? `Burnout shield active for ${activeMember.name} — today's load rebalanced gently 🫧`
-            : `Updated ${activeMember.name}'s battery & rebalanced the household ✨`
+            : `Updated ${activeMember.name}'s battery & rebalanced today ✨`
         );
       }
     } finally {
@@ -156,7 +232,25 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       const data = await res.json();
       if (res.ok && data.dashboard) {
         setDashboard(data.dashboard);
-        flashToast("Checked off — weighted effort credited silently 🌿");
+        flashToast("Checked off — saved in Completed", taskId);
+      }
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
+  const handleReopenTask = async (taskId: string) => {
+    setBusyTaskId(taskId);
+    try {
+      const res = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reopen: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data.dashboard) {
+        setDashboard(data.dashboard);
+        flashToast("Restored back to active list");
       }
     } finally {
       setBusyTaskId(null);
@@ -174,8 +268,16 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       const data = await res.json();
       if (res.ok && data.dashboard) {
         setDashboard(data.dashboard);
+        const updatedTask = (data.dashboard as DashboardPayload).tasks.find(
+          (t) => t.id === taskId
+        );
+        const newOwner = updatedTask?.assignedToMemberId
+          ? memberNameMap.get(updatedTask.assignedToMemberId)?.name
+          : null;
         flashToast(
-          "Zero-guilt pass logged — we softened today's load and handled the handoff 🤍"
+          newOwner
+            ? `Passed gently → offered to ${newOwner} with Bonus Appreciation 🤍`
+            : "Paused gently in the Shared Pool — zero guilt 🤍"
         );
       }
     } finally {
@@ -183,13 +285,36 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
     }
   };
 
-  const handleClaimDeferredTask = async (task: TaskDTO) => {
+  const handleHandToPartner = async (taskId: string, partnerId: string) => {
+    setBusyTaskId(taskId);
+    try {
+      const res = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "suggested",
+          assignedToMemberId: partnerId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.dashboard) {
+        setDashboard(data.dashboard);
+        const partnerName = memberNameMap.get(partnerId)?.name ?? "partner";
+        flashToast(`Handed over to ${partnerName}'s Today list`);
+      }
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
+  const handleMoveToToday = async (task: TaskDTO) => {
     setBusyTaskId(task.id);
     try {
       const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          bucket: "routine",
           status: "suggested",
           assignedToMemberId: activeMember.id,
         }),
@@ -197,14 +322,93 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       const data = await res.json();
       if (res.ok && data.dashboard) {
         setDashboard(data.dashboard);
-        flashToast(`Added "${task.title}" to ${activeMember.name}'s focus`);
+        flashToast(`Added "${task.title}" to ${activeMember.name}'s Today`);
       }
     } finally {
       setBusyTaskId(null);
     }
   };
 
-  const handleQuickAdd = async (text: string) => {
+  const handleQuickAddDirect = async (
+    title: string,
+    bucket: TaskBucket = "routine"
+  ) => {
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        householdId: dashboard.household.id,
+        title,
+        category: bucket === "supplies_research" ? "errands" : "kitchen",
+        estimatedMinutes: 15,
+        urgency: bucket === "supplies_research" ? "flexible" : "today",
+        timeOfDay: "anytime",
+        recurrence: "none",
+        bucket,
+        isInvisibleLabor: bucket === "supplies_research",
+        assignedToMemberId:
+          bucket === "supplies_research" ? null : activeMember.id,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      flashToast(
+        bucket === "supplies_research"
+          ? `Saved "${title}" to Supplies & Research`
+          : `Added "${title}" to your Today`
+      );
+    }
+  };
+
+  const handleCreateFullTask = async (payload: TaskEditorSavePayload) => {
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        householdId: dashboard.household.id,
+        ...payload,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      flashToast(`Added "${payload.title}" ✨`);
+    }
+  };
+
+  const handleEditTask = async (
+    taskId: string,
+    payload: TaskEditorSavePayload
+  ) => {
+    const res = await fetch(`/api/tasks/${taskId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        rebalanceIfAuto:
+          payload.bucket === "routine" && payload.assignedToMemberId === null,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      flashToast(`Updated "${payload.title}"`);
+    }
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    const res = await fetch(`/api/tasks/${taskId}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      flashToast("Task removed");
+    }
+  };
+
+  const handleSmartSplit = async (text: string) => {
     const res = await fetch("/api/tasks/quick-add", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -222,6 +426,58 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       };
     }
     return null;
+  };
+
+  const handleLogCaregiverWork = async (payload: {
+    caregiverMemberId: string;
+    title: string;
+    category: TaskCategory;
+    estimatedMinutes: number;
+  }) => {
+    const res = await fetch("/api/care-log", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        householdId: dashboard.household.id,
+        ...payload,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      const name = memberNameMap.get(payload.caregiverMemberId)?.name ?? "Family";
+      flashToast(`Logged ${name}'s care with gratitude 💛`);
+    }
+  };
+
+  const handleStepInForParent = async (payload: {
+    title: string;
+    category: TaskCategory;
+    estimatedMinutes: number;
+    timeOfDay: TimeOfDaySlot;
+  }) => {
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        householdId: dashboard.household.id,
+        title: payload.title,
+        category: payload.category,
+        estimatedMinutes: payload.estimatedMinutes,
+        urgency: "today",
+        timeOfDay: payload.timeOfDay,
+        recurrence: "none",
+        bucket: "routine",
+        isInvisibleLabor: false,
+        assignedToMemberId: activeMember.id,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      setActiveTab("today");
+      flashToast(`Added to ${activeMember.name}'s Today — stepping in gently 🌿`);
+    }
   };
 
   const handleSendGratitude = async (
@@ -242,7 +498,7 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
     const data = await res.json();
     if (res.ok && data.dashboard) {
       setDashboard(data.dashboard);
-      flashToast("Warm appreciation sent 💛");
+      flashToast("Gratitude recorded 💛");
     }
   };
 
@@ -261,57 +517,7 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
     const data = await res.json();
     if (res.ok && data.dashboard) {
       setDashboard(data.dashboard);
-      flashToast("Preferences updated & household rebalanced ✨");
-    }
-  };
-
-  const handleCreateSimpleTask = async (payload: TaskEditorSavePayload) => {
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        householdId: dashboard.household.id,
-        ...payload,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.dashboard) {
-      setDashboard(data.dashboard);
-      flashToast(
-        payload.assignedToMemberId
-          ? `Added "${payload.title}" directly ✨`
-          : `Added "${payload.title}" & balanced across the home 🌿`
-      );
-    }
-  };
-
-  const handleEditTask = async (
-    taskId: string,
-    payload: TaskEditorSavePayload
-  ) => {
-    const res = await fetch(`/api/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...payload,
-        rebalanceIfAuto: payload.assignedToMemberId === null,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.dashboard) {
-      setDashboard(data.dashboard);
-      flashToast(`Updated "${payload.title}"`);
-    }
-  };
-
-  const handleDeleteTask = async (taskId: string) => {
-    const res = await fetch(`/api/tasks/${taskId}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
-    if (res.ok && data.dashboard) {
-      setDashboard(data.dashboard);
-      flashToast("Task removed cleanly");
+      flashToast("Preferences updated & rebalanced ✨");
     }
   };
 
@@ -326,7 +532,7 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       const data = await res.json();
       if (res.ok && data.dashboard) {
         setDashboard(data.dashboard);
-        flashToast("Rebalanced suggestions across today's energy pockets 🌿");
+        flashToast("Rebalanced today's routines across your energy pockets 🌿");
       }
     } finally {
       setIsRebalancing(false);
@@ -334,67 +540,66 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] pb-32">
-      {/* Sleek Sticky Top Bar + Demo Mode Family Persona Switcher */}
-      <header className="sticky top-0 z-30 border-b border-[#E8E0D4] bg-[#FAF7F2]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6">
-          {/* Logo */}
-          <div className="flex items-center gap-2">
+    <div className="min-h-screen bg-[#FAF7F2] pb-16">
+      {/* Clean Single-Row Sticky Header */}
+      <header className="sticky top-0 z-30 border-b border-[#E8E0D4] bg-[#FAF7F2]/92 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6">
+          {/* Brand + Household Name */}
+          <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#557761] text-white shadow-xs">
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <span className="text-base font-bold tracking-tight text-[#292524]">
+              <p className="text-sm font-bold leading-tight text-[#292524]">
                 KinFlow
-              </span>
-              <span className="ml-2 hidden xl:inline-block rounded-full bg-[#EFE8DC] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#6B635B]">
-                Harmony Engine
-              </span>
+              </p>
+              <p className="text-[11px] leading-tight text-[#78716C]">
+                {dashboard.household.name}
+              </p>
             </div>
           </div>
 
-          {/* Demo Persona Switcher ("Switch Family Member") */}
-          <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-[#E5DDD0] bg-white p-1 shadow-2xs">
-            <span className="hidden lg:inline-block px-2 text-[10px] font-semibold uppercase tracking-wider text-[#8C837A]">
-              Viewing as:
-            </span>
-            {dashboard.members.map((member) => {
-              const selected = member.id === activeMember.id;
-              const ci = dashboard.todayCheckIns[member.id];
-              const energy = ci?.energyLevel ?? 65;
-              return (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => setActiveMemberId(member.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    selected
-                      ? "bg-[#292524] text-white shadow-xs"
-                      : "text-[#57534E] hover:bg-[#F5F0E8]"
-                  }`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full ring-1 ring-white/40"
-                    style={{ backgroundColor: member.avatarColor }}
-                  />
-                  <span>{member.name}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+          {/* Active App Users Switcher (only Srujan & Sumarika — never offline parents) */}
+          <div className="flex items-center gap-1 rounded-2xl border border-[#E5DDD0] bg-white p-1 shadow-2xs">
+            {(appMembers.length > 0 ? appMembers : dashboard.members).map(
+              (member) => {
+                const selected = member.id === activeMember.id;
+                const ci = dashboard.todayCheckIns[member.id];
+                const energy = ci?.energyLevel ?? 65;
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => setActiveMemberId(member.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                       selected
-                        ? "bg-white/20 text-white"
-                        : energy < 35
-                          ? "bg-[#F6E8E1] text-[#9A4E34]"
-                          : "bg-[#F2EDE5] text-[#78716C]"
+                        ? "bg-[#292524] text-white shadow-xs"
+                        : "text-[#57534E] hover:bg-[#F5F0E8]"
                     }`}
                   >
-                    {energy}%
-                  </span>
-                </button>
-              );
-            })}
+                    <span
+                      className="h-2.5 w-2.5 rounded-full ring-1 ring-white/40"
+                      style={{ backgroundColor: member.avatarColor }}
+                    />
+                    <span>{member.name}</span>
+                    <span
+                      className={`rounded-full px-1.5 text-[10px] ${
+                        selected
+                          ? "bg-white/20 text-white"
+                          : energy < 35
+                            ? "bg-[#F6E8E1] text-[#9A4E34]"
+                            : "bg-[#F2EDE5] text-[#78716C]"
+                      }`}
+                    >
+                      {energy}%
+                    </span>
+                  </button>
+                );
+              }
+            )}
           </div>
 
-          {/* Utility Triggers */}
+          {/* Compact Utility Actions */}
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -402,59 +607,87 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#CBE0D2] bg-[#EBF3EE] px-3 py-1.5 text-xs font-semibold text-[#2F5D44] transition hover:bg-[#DFECE4] cursor-pointer"
             >
               <Timer className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">15m Co-Op Sprint</span>
-              <span className="sm:hidden">Sprint</span>
+              <span className="hidden sm:inline">15m Sprint</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowPrefsModal(true)}
               title="Task preferences & affinities"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5DDD0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#F5F0E8] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#E5DDD0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#F5F0E8] cursor-pointer"
             >
               <Sliders className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Affinity</span>
+              <span className="hidden md:inline">Preferences</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowOnboarding(true)}
-              title="Start 60-second household onboarding wizard"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5DDD0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#F5F0E8] cursor-pointer"
+              title="Create or switch household template"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#E5DDD0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#F5F0E8] cursor-pointer"
             >
               <Wand2 className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Setup</span>
+              <span className="hidden md:inline">New</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-5xl space-y-6 px-4 pt-6 sm:px-6">
-        {/* 1. Household Harmony Pulse Header */}
-        <HarmonyPulseHeader
-          householdName={dashboard.household.name}
-          pulse={dashboard.harmonyPulse}
-          activeMember={activeMember}
-          activeCheckIn={activeCheckIn}
-          checkInOpen={checkInOpen}
-          onToggleCheckIn={() => setCheckInOpen((o) => !o)}
-          aiMode={dashboard.aiMode}
-        />
+      <main className="mx-auto max-w-5xl space-y-5 px-4 pt-4 sm:px-6">
+        {/* Compact 1-Line Harmony & Battery Strip (Keeps Tasks Above the Fold!) */}
+        <section className="rounded-3xl border border-[#E8E0D4] bg-white px-4 py-3 shadow-[0_3px_14px_rgba(41,37,36,0.03)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${pulseTone}`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {dashboard.harmonyPulse.headline}
+              </span>
 
-        {/* 2. 10-Second Daily Battery & Mood Check-In */}
-        <AnimatePresence>
-          {checkInOpen && (
-            <DailyCheckInCard
-              member={activeMember}
-              initialCheckIn={activeCheckIn}
-              isSubmitting={isCheckingIn}
-              onSubmit={handleCheckInSubmit}
-            />
-          )}
-        </AnimatePresence>
+              <div className="flex items-center gap-1.5 text-xs text-[#57534E]">
+                <BatteryCharging className="h-3.5 w-3.5 text-[#557761]" />
+                <span className="font-semibold text-[#292524]">
+                  {activeMember.name}: {activeEnergy}%
+                </span>
+                <span className="text-[#D6CEC2]">•</span>
+                <span>
+                  {activeMoodInfo.emoji} {activeMoodInfo.label}
+                </span>
+                <span className="text-[#D6CEC2]">•</span>
+                <span>
+                  {activeMins >= 120 ? "2hr+" : `${activeMins}m`} free
+                </span>
+              </div>
+            </div>
 
-        {/* 3. Private Micro-Gratitude Nudge (only shown to OTHER members when someone carried >65% over 3 days) */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCheckInOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-[#D8CEBF] bg-[#FAF7F2] px-3 py-1.5 text-xs font-semibold text-[#292524] transition hover:border-[#557761] hover:bg-[#EEF4F0] cursor-pointer"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#557761]" />
+                {checkInOpen ? "Close Check-In" : "Update Battery"}
+              </button>
+            </div>
+          </div>
+
+          <AnimatePresence>
+            {checkInOpen && (
+              <div className="mt-4 border-t border-[#F0E9DD] pt-4">
+                <DailyCheckInCard
+                  member={activeMember}
+                  initialCheckIn={activeCheckIn}
+                  isSubmitting={isCheckingIn}
+                  onSubmit={handleCheckInSubmit}
+                />
+              </div>
+            )}
+          </AnimatePresence>
+        </section>
+
+        {/* Private Gratitude & Step-In Nudge (works for both Partner AND Mom/Dad!) */}
         {privateNudge && (
           <GratitudeNudgeCard
             nudge={privateNudge}
@@ -468,206 +701,512 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
           />
         )}
 
-        {/* 4. My Focus Today */}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-semibold text-[#292524]">
-                  {activeMember.name}&apos;s Focus Today
-                </h2>
-                <span className="rounded-full bg-[#E6EFE9] px-2.5 py-0.5 text-xs font-semibold text-[#35634A]">
-                  {myFocusTasks.length} right-sized
-                </span>
-                {completedTodayCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F0E8] px-2.5 py-0.5 text-xs font-medium text-[#6B635B]">
-                    <CheckCircle2 className="h-3 w-3 text-[#557761]" />
-                    {completedTodayCount} done today
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-[#78716C]">
-                Calm, right-sized picks matched to your energy pocket and 14-day rhythm.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
+        {/* Clear 4-Tab Navigation */}
+        <nav
+          aria-label="KinFlow Views"
+          className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#E8E0D4] bg-[#F3EDE4] p-1.5"
+        >
+          {[
+            {
+              id: "today" as ActiveTab,
+              label: "Today",
+              count: myTodayTasks.length,
+              icon: CalendarClock,
+            },
+            {
+              id: "family" as ActiveTab,
+              label:
+                offlineMembers.length > 0 ? "Family & Parents" : "Family Flow",
+              count: offlineMembers.length + (partnerMember ? 1 : 0),
+              icon: Users,
+            },
+            {
+              id: "supplies" as ActiveTab,
+              label: "Supplies & Research",
+              count: suppliesResearchTasks.length,
+              icon: ShoppingBag,
+            },
+            {
+              id: "completed" as ActiveTab,
+              label: "Completed",
+              count: completedTasks.length,
+              icon: CheckCircle2,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setTaskEditorState({ mode: "create", task: null })}
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#557761] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#466451] active:scale-[0.98] cursor-pointer"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-white text-[#292524] shadow-xs"
+                    : "text-[#6B635B] hover:text-[#292524]"
+                }`}
               >
-                <Plus className="h-3.5 w-3.5" />
-                Add Task
-              </button>
-
-              <button
-                type="button"
-                disabled={isRebalancing}
-                onClick={handleManualRebalance}
-                className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E5DDD0] bg-white px-3.5 py-2 text-xs font-medium text-[#57534E] transition hover:bg-[#F5F0E8] disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${isRebalancing ? "animate-spin" : ""}`}
+                <Icon
+                  className={`h-3.5 w-3.5 ${
+                    active ? "text-[#557761]" : "text-[#8C837A]"
+                  }`}
                 />
-                Rebalance Flow
-              </button>
-            </div>
-          </div>
-
-          {myFocusTasks.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#DDD3C5] bg-white/70 p-8 text-center">
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E6EFE9] text-[#35634A]">
-                <Coffee className="h-6 w-6" />
-              </div>
-              <h3 className="text-base font-semibold text-[#292524]">
-                Your plate is clear right now, {activeMember.name}
-              </h3>
-              <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[#78716C]">
-                {activeCheckIn &&
-                (activeCheckIn.energyLevel < 35 ||
-                  activeCheckIn.mood === "overwhelmed")
-                  ? "Burnout protection is active — heavier chores have been paused or shifted so you can rest."
-                  : "Everything for your current time window is handled. Enjoy the breathing room or pick something gently from the shared pool below."}
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <AnimatePresence mode="popLayout">
-                {myFocusTasks.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    task={task}
-                    isBusy={busyTaskId === task.id}
-                    onComplete={(id) => handleCompleteTask(id)}
-                    onMercyPass={handleMercyPass}
-                    onEdit={(t) => setTaskEditorState({ mode: "edit", task: t })}
-                  />
-                ))}
-              </AnimatePresence>
-            </div>
-          )}
-
-          {/* Collapsible Gently Deferred / Shared Pool */}
-          {deferredOrPoolTasks.length > 0 && (
-            <div className="rounded-3xl border border-[#E8E0D4] bg-[#F7F3EC] px-4 py-3.5">
-              <button
-                type="button"
-                onClick={() => setShowDeferredDrawer((v) => !v)}
-                className="flex w-full items-center justify-between text-left text-xs font-semibold text-[#57534E] cursor-pointer"
-              >
-                <span>
-                  Paused &amp; Shared Pool ({deferredOrPoolTasks.length} gentle
-                  items tucked away)
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                    active
+                      ? "bg-[#E6EFE9] text-[#2F5D44]"
+                      : "bg-[#E8E0D4] text-[#6B635B]"
+                  }`}
+                >
+                  {tab.count}
                 </span>
-                {showDeferredDrawer ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
               </button>
+            );
+          })}
+        </nav>
 
-              <AnimatePresence>
-                {showDeferredDrawer && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden"
+        {/* ================= TAB 1: TODAY (Time-of-Day Rhythm) ================= */}
+        {activeTab === "today" && (
+          <section className="space-y-5">
+            {/* Unified Quick-Add Bar (Instant Enter = simple add; toggle AI Split for brain dumps) */}
+            <UnifiedQuickAdd
+              placeholder={`Add a quick task for ${activeMember.name}… (press Enter, no AI needed)`}
+              defaultBucket="routine"
+              onDirectAdd={(title) => handleQuickAddDirect(title, "routine")}
+              onSmartSplit={handleSmartSplit}
+              onOpenDetails={() =>
+                setTaskEditorState({
+                  mode: "create",
+                  task: null,
+                  defaultBucket: "routine",
+                })
+              }
+            />
+
+            {/* Header Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 className="text-lg font-semibold text-[#292524]">
+                  {activeMember.name}&apos;s Day
+                </h1>
+                <p className="text-xs text-[#78716C]">
+                  Organized by time of day — daily routines auto-reset each morning.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {offlineMembers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("family")}
+                    className="inline-flex items-center gap-1.5 rounded-2xl border border-[#EAD4C6] bg-[#FDF5F0] px-3 py-1.5 text-xs font-semibold text-[#9A4E34] hover:bg-[#FAF0E8] cursor-pointer"
                   >
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {deferredOrPoolTasks.map((task) => {
-                        const cat = CATEGORY_META[task.category];
-                        return (
-                          <div
+                    <HeartHandshake className="h-3.5 w-3.5" />
+                    Log Mom &amp; Dad&apos;s Care
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isRebalancing}
+                  onClick={handleManualRebalance}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E5DDD0] bg-white px-3 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#F5F0E8] disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${isRebalancing ? "animate-spin" : ""}`}
+                  />
+                  Rebalance
+                </button>
+              </div>
+            </div>
+
+            {/* Time-of-Day Grouped Tasks */}
+            {groupedBySlot.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#DDD3C5] bg-white/80 p-8 text-center">
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E6EFE9] text-[#35634A]">
+                  <Coffee className="h-6 w-6" />
+                </div>
+                <h2 className="text-base font-semibold text-[#292524]">
+                  All clear for now, {activeMember.name}
+                </h2>
+                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[#78716C]">
+                  Your current time window is clear. Add a quick task above, step
+                  in to relieve Mom or Dad in Family &amp; Parents, or enjoy the rest.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {groupedBySlot.map(({ slot, meta, items }) => (
+                  <div key={slot} className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-[#ECE4D8] pb-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">{meta.emoji}</span>
+                        <h2 className="text-sm font-semibold text-[#292524]">
+                          {meta.label}
+                        </h2>
+                        <span className="text-xs text-[#8C837A]">
+                          {meta.window}
+                        </span>
+                      </div>
+                      <span className="text-xs font-medium text-[#78716C]">
+                        {items.length} item{items.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <AnimatePresence mode="popLayout">
+                        {items.map((task) => (
+                          <TaskCard
                             key={task.id}
-                            className="flex items-center justify-between gap-2 rounded-2xl border border-[#E8E0D4] bg-white px-3.5 py-2.5"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-medium text-[#292524]">
-                                {task.title}
-                              </p>
-                              <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#78716C]">
-                                <span
-                                  className={`rounded-full border px-2 py-0.5 font-medium ${cat.badgeClass}`}
+                            task={task}
+                            partner={partnerMember}
+                            isBusy={busyTaskId === task.id}
+                            onComplete={(id) => handleCompleteTask(id)}
+                            onMercyPass={handleMercyPass}
+                            onHandToPartner={handleHandToPartner}
+                            onEdit={(t) =>
+                              setTaskEditorState({ mode: "edit", task: t })
+                            }
+                          />
+                        ))}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Shared / Paused Routine Pool */}
+            {poolRoutineTasks.length > 0 && (
+              <div className="rounded-3xl border border-[#E8E0D4] bg-[#F7F3EC] px-4 py-3.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPoolDrawer((v) => !v)}
+                  className="flex w-full items-center justify-between text-left text-xs font-semibold text-[#57534E] cursor-pointer"
+                >
+                  <span>
+                    Shared &amp; Paused Pool ({poolRoutineTasks.length} routine
+                    item{poolRoutineTasks.length === 1 ? "" : "s"} waiting for an open pocket)
+                  </span>
+                  {showPoolDrawer ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+
+                <AnimatePresence>
+                  {showPoolDrawer && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        {poolRoutineTasks.map((task) => {
+                          const cat = CATEGORY_META[task.category];
+                          return (
+                            <div
+                              key={task.id}
+                              className="flex items-center justify-between gap-2 rounded-2xl border border-[#E8E0D4] bg-white px-3.5 py-2.5"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-medium text-[#292524]">
+                                  {task.title}
+                                </p>
+                                <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#78716C]">
+                                  <span
+                                    className={`rounded-full border px-2 py-0.5 font-medium ${cat.badgeClass}`}
+                                  >
+                                    {cat.shortLabel}
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <Clock className="h-2.5 w-2.5" />
+                                    {task.estimatedMinutes}m
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTaskEditorState({ mode: "edit", task })
+                                  }
+                                  className="rounded-xl p-1.5 text-[#8C837A] hover:bg-[#F3EDE4] hover:text-[#292524] cursor-pointer"
                                 >
-                                  {cat.shortLabel}
-                                </span>
-                                <span className="inline-flex items-center gap-0.5">
-                                  <Clock className="h-2.5 w-2.5" />
-                                  {task.estimatedMinutes}m
-                                </span>
-                                <span className="capitalize">
-                                  · {task.status}
-                                </span>
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyTaskId === task.id}
+                                  onClick={() => handleMoveToToday(task)}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-[#D8CEBF] bg-[#FAF7F2] px-2.5 py-1.5 text-[11px] font-semibold text-[#46574C] hover:border-[#557761] hover:bg-[#E6EFE9] cursor-pointer"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  Take
+                                </button>
                               </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setTaskEditorState({ mode: "edit", task })
-                                }
-                                title="Edit task"
-                                aria-label={`Edit ${task.title}`}
-                                className="rounded-xl p-1.5 text-[#8C837A] transition hover:bg-[#F3EDE4] hover:text-[#292524] cursor-pointer"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyTaskId === task.id}
-                                onClick={() => handleClaimDeferredTask(task)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-[#D8CEBF] bg-[#FAF7F2] px-2.5 py-1.5 text-[11px] font-semibold text-[#46574C] hover:border-[#557761] hover:bg-[#E6EFE9] cursor-pointer"
-                              >
-                                <Plus className="h-3 w-3" />
-                                Pick up
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          )}
-        </section>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+          </section>
+        )}
 
-        {/* 5. Household Flow (Partner/Family Supportive View + Gratitude Stream) */}
-        <HouseholdFlowSection
-          activeMember={activeMember}
-          members={dashboard.members}
-          checkIns={dashboard.todayCheckIns}
-          tasks={dashboard.tasks}
-          gratitudePings={dashboard.gratitudePings}
-          onSendGratitude={(toId, msg) => handleSendGratitude(toId, msg)}
-          onEditTask={(t) => setTaskEditorState({ mode: "edit", task: t })}
-        />
+        {/* ================= TAB 2: FAMILY & PARENTS ================= */}
+        {activeTab === "family" && (
+          <div className="space-y-6">
+            <ParentsCareSection
+              offlineMembers={offlineMembers}
+              tasks={dashboard.tasks}
+              activeMember={activeMember}
+              onLogCare={handleLogCaregiverWork}
+              onStepIn={handleStepInForParent}
+              onRecordGratitude={(toId, msg) => handleSendGratitude(toId, msg)}
+            />
+
+            <HouseholdFlowSection
+              activeMember={activeMember}
+              members={dashboard.members}
+              checkIns={dashboard.todayCheckIns}
+              tasks={dashboard.tasks}
+              gratitudePings={dashboard.gratitudePings}
+              onSendGratitude={(toId, msg) => handleSendGratitude(toId, msg)}
+              onEditTask={(t) => setTaskEditorState({ mode: "edit", task: t })}
+            />
+          </div>
+        )}
+
+        {/* ================= TAB 3: SUPPLIES & RESEARCH ================= */}
+        {activeTab === "supplies" && (
+          <section className="space-y-4">
+            <div>
+              <h1 className="text-lg font-semibold text-[#292524]">
+                Supplies, Costco &amp; Baby Research
+              </h1>
+              <p className="text-xs text-[#78716C]">
+                Catch shopping needs, baby gear research, and &ldquo;don&apos;t forget&rdquo; items here before they turn into last-minute scrambles.
+              </p>
+            </div>
+
+            <UnifiedQuickAdd
+              placeholder="Add Costco item, Aaryan gear to research, or reminder… (Enter)"
+              defaultBucket="supplies_research"
+              onDirectAdd={(title) =>
+                handleQuickAddDirect(title, "supplies_research")
+              }
+              onSmartSplit={handleSmartSplit}
+              onOpenDetails={() =>
+                setTaskEditorState({
+                  mode: "create",
+                  task: null,
+                  defaultBucket: "supplies_research",
+                })
+              }
+            />
+
+            {suppliesResearchTasks.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#DDD3C5] bg-white p-8 text-center text-xs text-[#78716C]">
+                Nothing queued in Supplies &amp; Research right now — add Costco runs or baby milestone items above.
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {suppliesResearchTasks.map((task) => {
+                  const cat = CATEGORY_META[task.category];
+                  return (
+                    <div
+                      key={task.id}
+                      className="flex flex-col justify-between gap-3 rounded-3xl border border-[#E8E0D4] bg-white p-4 shadow-[0_3px_14px_rgba(41,37,36,0.03)]"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cat.badgeClass}`}
+                            >
+                              {cat.shortLabel}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F0E8] px-2 py-0.5 text-[11px] text-[#6B635B]">
+                              <Clock className="h-3 w-3" />
+                              {task.estimatedMinutes}m
+                            </span>
+                            {task.isInvisibleLabor && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[#DDD2E9] bg-[#F3EEF8] px-2 py-0.5 text-[11px] font-medium text-[#60497A]">
+                                <Eye className="h-3 w-3" />
+                                Research / Planning
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTaskEditorState({ mode: "edit", task })
+                            }
+                            className="rounded-xl p-1.5 text-[#8C837A] hover:bg-[#F5F0E8] hover:text-[#292524] cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <h3 className="text-sm font-semibold text-[#292524]">
+                          {task.title}
+                        </h3>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={busyTaskId === task.id}
+                          onClick={() => handleCompleteTask(task.id)}
+                          className="inline-flex items-center gap-1.5 rounded-2xl bg-[#557761] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#466451] cursor-pointer"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Done
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyTaskId === task.id}
+                          onClick={() => handleMoveToToday(task)}
+                          className="inline-flex items-center gap-1 rounded-2xl border border-[#E5DDD0] bg-[#FAF7F2] px-3 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#EFE8DC] cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Move to my Today
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ================= TAB 4: COMPLETED HISTORY + UNDO ================= */}
+        {activeTab === "completed" && (
+          <section className="space-y-4">
+            <div>
+              <h1 className="text-lg font-semibold text-[#292524]">
+                Completed Across the Home
+              </h1>
+              <p className="text-xs text-[#78716C]">
+                Every check-off and logged parent care moment is honored here. Tap Reopen anytime if you checked something by mistake.
+              </p>
+            </div>
+
+            {completedTasks.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#DDD3C5] bg-white p-8 text-center text-xs text-[#78716C]">
+                No completed items logged yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {completedTasks.map((task) => {
+                  const who = task.assignedToMemberId
+                    ? memberNameMap.get(task.assignedToMemberId)
+                    : null;
+                  const cat = CATEGORY_META[task.category];
+                  const when = task.completedAt
+                    ? new Date(task.completedAt).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })
+                    : "";
+
+                  return (
+                    <div
+                      key={task.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8E0D4] bg-white px-4 py-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white"
+                          style={{
+                            backgroundColor: who?.avatarColor ?? "#557761",
+                          }}
+                        >
+                          {(who?.name ?? "F").slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-[#292524]">
+                            {task.title}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#78716C]">
+                            <span className="font-semibold text-[#57534E]">
+                              {who?.name ?? "Family"}
+                            </span>
+                            <span>•</span>
+                            <span
+                              className={`rounded-full border px-2 py-0.2 text-[10px] ${cat.badgeClass}`}
+                            >
+                              {cat.shortLabel}
+                            </span>
+                            {when && (
+                              <>
+                                <span>•</span>
+                                <span>{when}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={busyTaskId === task.id}
+                        onClick={() => handleReopenTask(task.id)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#E5DDD0] bg-[#FAF7F2] px-3 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#EFE8DC] cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reopen
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
-      {/* Floating Gentle Toast */}
+      {/* Floating Gentle Toast with Instant Undo */}
       <AnimatePresence>
         {toast && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
-            className="fixed right-4 top-20 z-40 max-w-sm rounded-2xl border border-[#CBE0D2] bg-[#292524] px-4 py-3 text-xs font-medium text-[#FAF7F2] shadow-xl"
+            className="fixed bottom-5 right-5 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-[#CBE0D2] bg-[#292524] px-4 py-3 text-xs font-medium text-[#FAF7F2] shadow-xl"
           >
-            {toast}
+            <span>{toast.message}</span>
+            {toast.undoTaskId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = toast.undoTaskId!;
+                  setToast(null);
+                  handleReopenTask(id);
+                }}
+                className="shrink-0 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 cursor-pointer"
+              >
+                Undo
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Sticky Bottom Natural Language Quick-Add Bar */}
-      <QuickAddBar onQuickAdd={handleQuickAdd} />
-
       {/* Modals */}
       {showSprintModal && (
         <CoOpSprintModal
-          members={dashboard.members}
+          members={appMembers.length > 0 ? appMembers : dashboard.members}
           tasks={dashboard.tasks}
           onCompleteTask={(taskId, memberId) =>
             handleCompleteTask(taskId, memberId)
@@ -691,11 +1230,12 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
         <TaskEditorModal
           mode={taskEditorState.mode}
           task={taskEditorState.task}
+          defaultBucket={taskEditorState.defaultBucket}
           members={dashboard.members}
           activeMemberId={activeMember.id}
           onSave={(payload) =>
             taskEditorState.mode === "create"
-              ? handleCreateSimpleTask(payload)
+              ? handleCreateFullTask(payload)
               : handleEditTask(taskEditorState.task!.id, payload)
           }
           onDelete={

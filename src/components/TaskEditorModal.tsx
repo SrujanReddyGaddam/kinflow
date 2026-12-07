@@ -2,15 +2,22 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { X, Trash2, Sparkles, Eye, Clock, Check } from "lucide-react";
+import { X, Trash2, Sparkles, Eye, Clock, Check, Repeat } from "lucide-react";
 import {
   CATEGORY_META,
   MemberDTO,
+  TASK_BUCKETS,
   TASK_CATEGORIES,
+  TASK_RECURRENCES,
   TASK_URGENCIES,
+  TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskRecurrence,
   TaskUrgency,
+  TIME_OF_DAY_META,
+  TIME_OF_DAY_SLOTS,
+  TimeOfDaySlot,
 } from "@/lib/types";
 
 export interface TaskEditorSavePayload {
@@ -18,6 +25,9 @@ export interface TaskEditorSavePayload {
   category: TaskCategory;
   estimatedMinutes: number;
   urgency: TaskUrgency;
+  timeOfDay: TimeOfDaySlot;
+  recurrence: TaskRecurrence;
+  bucket: TaskBucket;
   isInvisibleLabor: boolean;
   assignedToMemberId: string | null; // null = auto-balance
 }
@@ -25,6 +35,7 @@ export interface TaskEditorSavePayload {
 interface TaskEditorModalProps {
   mode: "create" | "edit";
   task?: TaskDTO | null;
+  defaultBucket?: TaskBucket;
   members: MemberDTO[];
   activeMemberId: string;
   onSave: (payload: TaskEditorSavePayload) => Promise<void>;
@@ -34,15 +45,23 @@ interface TaskEditorModalProps {
 
 const MINUTE_OPTIONS = [5, 10, 15, 20, 30, 45, 60];
 
-const URGENCY_LABELS: Record<TaskUrgency, { label: string; hint: string }> = {
-  now: { label: "Now", hint: "Immediate" },
-  today: { label: "Today", hint: "Sometime today" },
-  flexible: { label: "Flexible", hint: "Whenever" },
+const URGENCY_LABELS: Record<TaskUrgency, string> = {
+  now: "Now",
+  today: "Today",
+  flexible: "Flexible",
+};
+
+const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
+  none: "One-time",
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly",
 };
 
 export function TaskEditorModal({
   mode,
   task,
+  defaultBucket = "routine",
   members,
   activeMemberId,
   onSave,
@@ -51,20 +70,35 @@ export function TaskEditorModal({
 }: TaskEditorModalProps) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [category, setCategory] = useState<TaskCategory>(
-    task?.category ?? "kitchen"
+    task?.category ?? (defaultBucket === "supplies_research" ? "errands" : "kitchen")
   );
   const [estimatedMinutes, setEstimatedMinutes] = useState<number>(
     task?.estimatedMinutes ?? 15
   );
   const [urgency, setUrgency] = useState<TaskUrgency>(task?.urgency ?? "today");
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDaySlot>(
+    task?.timeOfDay ?? "anytime"
+  );
+  const [recurrence, setRecurrence] = useState<TaskRecurrence>(
+    task?.recurrence ?? "none"
+  );
+  const [bucket, setBucket] = useState<TaskBucket>(
+    task?.bucket ?? defaultBucket
+  );
   const [isInvisibleLabor, setIsInvisibleLabor] = useState<boolean>(
-    task?.isInvisibleLabor ?? false
+    task?.isInvisibleLabor ?? defaultBucket === "supplies_research"
   );
   const [assignedToMemberId, setAssignedToMemberId] = useState<string | null>(
-    mode === "edit" ? (task?.assignedToMemberId ?? null) : activeMemberId
+    mode === "edit"
+      ? (task?.assignedToMemberId ?? null)
+      : defaultBucket === "supplies_research"
+        ? null
+        : activeMemberId
   );
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const appMembers = members.filter((m) => m.usesApp !== false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,6 +110,9 @@ export function TaskEditorModal({
         category,
         estimatedMinutes,
         urgency,
+        timeOfDay,
+        recurrence,
+        bucket,
         isInvisibleLabor,
         assignedToMemberId,
       });
@@ -113,12 +150,10 @@ export function TaskEditorModal({
         </button>
 
         <h2 className="text-lg font-semibold text-[#292524]">
-          {mode === "create" ? "Add a Simple Task" : "Edit Task"}
+          {mode === "create" ? "Add a Task" : "Edit Task"}
         </h2>
         <p className="mt-0.5 text-xs text-[#78716C]">
-          {mode === "create"
-            ? "Add a task directly to yourself, a family member, or let KinFlow gently balance it."
-            : "Adjust details, timing, or who's holding this task."}
+          Set timing, repeat schedule, or place it in Supplies &amp; Research.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -138,10 +173,65 @@ export function TaskEditorModal({
               maxLength={140}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Take out recycling, wipe high chair, pick up milk"
+              placeholder="e.g., Clean Aaryan's play mat, Costco diapers, baby-proof outlets"
               className="w-full rounded-2xl border border-[#E5DDD0] bg-white px-4 py-2.5 text-sm text-[#292524] placeholder:text-[#9A9188] focus:border-[#557761] focus:outline-none"
             />
           </div>
+
+          {/* Where does it live? Routine vs Supplies & Research */}
+          <div>
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+              List
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {TASK_BUCKETS.map((b) => {
+                const selected = bucket === b;
+                return (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setBucket(b)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                      selected
+                        ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
+                        : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                    }`}
+                  >
+                    {b === "routine" ? "Today's Routine" : "Supplies & Research"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Time of Day (for routines) */}
+          {bucket === "routine" && (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                Time of Day
+              </p>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {TIME_OF_DAY_SLOTS.map((slot) => {
+                  const meta = TIME_OF_DAY_META[slot];
+                  const selected = timeOfDay === slot;
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => setTimeOfDay(slot)}
+                      className={`rounded-xl border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
+                        selected
+                          ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                          : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                      }`}
+                    >
+                      {meta.emoji} {slot === "evening" ? "Evening" : slot === "midday" ? "Midday" : slot === "morning" ? "Morning" : "Anytime"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Category */}
           <div>
@@ -170,28 +260,28 @@ export function TaskEditorModal({
             </div>
           </div>
 
-          {/* Estimated Minutes + Urgency */}
+          {/* Repeats + Urgency */}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-                <Clock className="h-3.5 w-3.5 text-[#58678C]" />
-                Est. Time
+                <Repeat className="h-3.5 w-3.5 text-[#557761]" />
+                Repeats
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                {MINUTE_OPTIONS.map((m) => {
-                  const selected = estimatedMinutes === m;
+              <div className="grid grid-cols-2 gap-1.5">
+                {TASK_RECURRENCES.map((r) => {
+                  const selected = recurrence === r;
                   return (
                     <button
-                      key={m}
+                      key={r}
                       type="button"
-                      onClick={() => setEstimatedMinutes(m)}
+                      onClick={() => setRecurrence(r)}
                       className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                         selected
-                          ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                          ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
                           : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
                       }`}
                     >
-                      {m}m
+                      {RECURRENCE_LABELS[r]}
                     </button>
                   );
                 })}
@@ -200,7 +290,7 @@ export function TaskEditorModal({
 
             <div>
               <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-                Urgency
+                Priority
               </p>
               <div className="grid grid-cols-3 gap-1.5">
                 {TASK_URGENCIES.map((u) => {
@@ -218,7 +308,7 @@ export function TaskEditorModal({
                           : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
                       }`}
                     >
-                      {URGENCY_LABELS[u].label}
+                      {URGENCY_LABELS[u]}
                     </button>
                   );
                 })}
@@ -226,13 +316,40 @@ export function TaskEditorModal({
             </div>
           </div>
 
-          {/* Assign To (Direct OR Auto-Balance) */}
+          {/* Estimated Minutes */}
+          <div>
+            <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+              <Clock className="h-3.5 w-3.5 text-[#58678C]" />
+              Estimated Time
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {MINUTE_OPTIONS.map((m) => {
+                const selected = estimatedMinutes === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setEstimatedMinutes(m)}
+                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      selected
+                        ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                        : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                    }`}
+                  >
+                    {m}m
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Assign To */}
           <div>
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
               Assign To
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {members.map((m) => {
+              {appMembers.map((m) => {
                 const selected = assignedToMemberId === m.id;
                 const isMe = m.id === activeMemberId;
                 return (
@@ -266,7 +383,7 @@ export function TaskEditorModal({
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                Auto-balance
+                {bucket === "supplies_research" ? "Shared List" : "Auto-balance"}
               </button>
             </div>
           </div>
@@ -289,10 +406,10 @@ export function TaskEditorModal({
               />
               <div>
                 <p className="text-xs font-semibold text-[#292524]">
-                  Invisible Mental Load
+                  Invisible Mental Load / Research
                 </p>
                 <p className="text-[11px] text-[#78716C]">
-                  Scheduling, bills, planning, or tracking supplies (+15% hidden equity)
+                  Baby gear research, supply tracking, planning (+15% hidden equity)
                 </p>
               </div>
             </div>

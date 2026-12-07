@@ -20,6 +20,20 @@ export type MoodState = (typeof MOOD_STATES)[number];
 export const TASK_URGENCIES = ["now", "today", "flexible"] as const;
 export type TaskUrgency = (typeof TASK_URGENCIES)[number];
 
+export const TIME_OF_DAY_SLOTS = [
+  "morning",
+  "midday",
+  "evening",
+  "anytime",
+] as const;
+export type TimeOfDaySlot = (typeof TIME_OF_DAY_SLOTS)[number];
+
+export const TASK_RECURRENCES = ["none", "daily", "weekly", "monthly"] as const;
+export type TaskRecurrence = (typeof TASK_RECURRENCES)[number];
+
+export const TASK_BUCKETS = ["routine", "supplies_research"] as const;
+export type TaskBucket = (typeof TASK_BUCKETS)[number];
+
 export const TASK_STATUSES = [
   "unassigned",
   "suggested",
@@ -45,6 +59,7 @@ export interface MemberDTO {
   name: string;
   role: string;
   avatarColor: string;
+  usesApp: boolean;
   skillPreferences: SkillPreferences;
 }
 
@@ -68,6 +83,9 @@ export interface TaskDTO {
   estimatedMinutes: number;
   isInvisibleLabor: boolean;
   urgency: TaskUrgency;
+  timeOfDay: TimeOfDaySlot;
+  recurrence: TaskRecurrence;
+  bucket: TaskBucket;
   status: TaskStatus;
   assignedToMemberId: string | null;
   aiRationale: string | null;
@@ -93,6 +111,7 @@ export interface GratitudePingDTO {
 export interface GratitudeNudge {
   targetMemberId: string;
   targetMemberName: string;
+  targetUsesApp: boolean;
   topCategories: TaskCategory[];
   sharePercent: number; // Kept private for trigger logic, rendered softly without raw scoreboards
   prompt: string;
@@ -184,6 +203,16 @@ export const MOOD_META: Record<
     tone: "bg-[#F1E8EC] text-[#7A4458] border-[#DFC9D2]",
     description: "Protection mode — keeping load minimal",
   },
+};
+
+export const TIME_OF_DAY_META: Record<
+  TimeOfDaySlot,
+  { label: string; window: string; emoji: string }
+> = {
+  morning: { label: "Morning", window: "7:00 – 10:30 AM", emoji: "☀️" },
+  midday: { label: "Midday Pockets", window: "10:30 AM – 5:30 PM", emoji: "🌤️" },
+  evening: { label: "Evening & 10 PM Wind-Down", window: "5:30 – 10:00 PM", emoji: "🌙" },
+  anytime: { label: "Flexible Anytime", window: "Whenever open", emoji: "🌿" },
 };
 
 export const AVATAR_PALETTE = [

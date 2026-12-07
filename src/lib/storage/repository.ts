@@ -5,10 +5,13 @@ import {
   MemberDTO,
   MoodState,
   SkillPreferences,
+  TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskRecurrence,
   TaskStatus,
   TaskUrgency,
+  TimeOfDaySlot,
 } from "@/lib/types";
 
 export interface CreateHouseholdInput {
@@ -19,6 +22,7 @@ export interface CreateHouseholdInput {
     name: string;
     role: string;
     avatarColor: string;
+    usesApp?: boolean;
     skillPreferences: SkillPreferences;
   }>;
   tasks: Array<{
@@ -49,9 +53,14 @@ export interface CreateTaskInput {
   estimatedMinutes: number;
   isInvisibleLabor: boolean;
   urgency: TaskUrgency;
+  timeOfDay?: TimeOfDaySlot;
+  recurrence?: TaskRecurrence;
+  bucket?: TaskBucket;
   status?: TaskStatus;
   assignedToMemberId?: string | null;
   aiRationale?: string | null;
+  completedAt?: Date | null;
+  actualWeightedPoints?: number | null;
 }
 
 export interface UpdateTaskInput {
@@ -61,6 +70,9 @@ export interface UpdateTaskInput {
   estimatedMinutes?: number;
   isInvisibleLabor?: boolean;
   urgency?: TaskUrgency;
+  timeOfDay?: TimeOfDaySlot;
+  recurrence?: TaskRecurrence;
+  bucket?: TaskBucket;
   status?: TaskStatus;
   assignedToMemberId?: string | null;
   aiRationale?: string | null;

@@ -42,7 +42,9 @@ export function HouseholdFlowSection({
   const [sendingTo, setSendingTo] = useState<string | null>(null);
   const [sentConfirmation, setSentConfirmation] = useState<string | null>(null);
 
-  const otherMembers = members.filter((m) => m.id !== activeMember.id);
+  const otherMembers = members.filter(
+    (m) => m.id !== activeMember.id && m.usesApp !== false
+  );
 
   const handleSend = async (toMemberId: string, msg: string) => {
     if (!msg.trim()) return;

@@ -4,7 +4,14 @@ import {
   deleteTaskAction,
   updateTaskStatusAction,
 } from "@/lib/kinflow-service";
-import { TASK_CATEGORIES, TASK_STATUSES, TASK_URGENCIES } from "@/lib/types";
+import {
+  TASK_BUCKETS,
+  TASK_CATEGORIES,
+  TASK_RECURRENCES,
+  TASK_STATUSES,
+  TASK_URGENCIES,
+  TIME_OF_DAY_SLOTS,
+} from "@/lib/types";
 
 const PatchTaskSchema = z.object({
   title: z.string().min(1).max(140).optional(),
@@ -13,9 +20,13 @@ const PatchTaskSchema = z.object({
   baseEffortPoints: z.number().int().min(5).max(50).optional(),
   isInvisibleLabor: z.boolean().optional(),
   urgency: z.enum(TASK_URGENCIES).optional(),
+  timeOfDay: z.enum(TIME_OF_DAY_SLOTS).optional(),
+  recurrence: z.enum(TASK_RECURRENCES).optional(),
+  bucket: z.enum(TASK_BUCKETS).optional(),
   status: z.enum(TASK_STATUSES).optional(),
   assignedToMemberId: z.string().nullable().optional(),
   rebalanceIfAuto: z.boolean().optional(),
+  reopen: z.boolean().optional(),
 });
 
 export async function PATCH(

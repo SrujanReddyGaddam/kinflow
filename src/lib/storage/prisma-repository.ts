@@ -15,10 +15,13 @@ import {
   MemberDTO,
   MoodState,
   SkillPreferences,
+  TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskRecurrence,
   TaskStatus,
   TaskUrgency,
+  TimeOfDaySlot,
 } from "@/lib/types";
 
 function parseSkillPreferences(raw: string): SkillPreferences {
@@ -61,6 +64,7 @@ function mapMember(row: {
   name: string;
   role: string;
   avatarColor: string;
+  usesApp: boolean;
   skillPreferences: string;
 }): MemberDTO {
   return {
@@ -69,6 +73,7 @@ function mapMember(row: {
     name: row.name,
     role: row.role,
     avatarColor: row.avatarColor,
+    usesApp: row.usesApp,
     skillPreferences: parseSkillPreferences(row.skillPreferences),
   };
 }
@@ -104,6 +109,9 @@ function mapTask(row: {
   estimatedMinutes: number;
   isInvisibleLabor: boolean;
   urgency: string;
+  timeOfDay: string;
+  recurrence: string;
+  bucket: string;
   status: string;
   assignedToMemberId: string | null;
   aiRationale: string | null;
@@ -122,6 +130,9 @@ function mapTask(row: {
     estimatedMinutes: row.estimatedMinutes,
     isInvisibleLabor: row.isInvisibleLabor,
     urgency: row.urgency as TaskUrgency,
+    timeOfDay: (row.timeOfDay as TimeOfDaySlot) || "anytime",
+    recurrence: (row.recurrence as TaskRecurrence) || "none",
+    bucket: (row.bucket as TaskBucket) || "routine",
     status: row.status as TaskStatus,
     assignedToMemberId: row.assignedToMemberId,
     aiRationale: row.aiRationale,
@@ -168,6 +179,7 @@ export class PrismaKinFlowRepository implements KinFlowRepository {
             name: m.name,
             role: m.role,
             avatarColor: m.avatarColor,
+            usesApp: m.usesApp ?? true,
             skillPreferences: JSON.stringify(m.skillPreferences),
           },
         });
@@ -296,9 +308,14 @@ export class PrismaKinFlowRepository implements KinFlowRepository {
             estimatedMinutes: Math.max(5, input.estimatedMinutes),
             isInvisibleLabor: input.isInvisibleLabor,
             urgency: input.urgency,
+            timeOfDay: input.timeOfDay ?? "anytime",
+            recurrence: input.recurrence ?? "none",
+            bucket: input.bucket ?? "routine",
             status: input.status ?? "unassigned",
             assignedToMemberId: input.assignedToMemberId ?? null,
             aiRationale: input.aiRationale ?? null,
+            completedAt: input.completedAt ?? null,
+            actualWeightedPoints: input.actualWeightedPoints ?? null,
           },
         })
       )
@@ -322,6 +339,9 @@ export class PrismaKinFlowRepository implements KinFlowRepository {
           ? { isInvisibleLabor: patch.isInvisibleLabor }
           : {}),
         ...(patch.urgency !== undefined ? { urgency: patch.urgency } : {}),
+        ...(patch.timeOfDay !== undefined ? { timeOfDay: patch.timeOfDay } : {}),
+        ...(patch.recurrence !== undefined ? { recurrence: patch.recurrence } : {}),
+        ...(patch.bucket !== undefined ? { bucket: patch.bucket } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.assignedToMemberId !== undefined
           ? { assignedToMemberId: patch.assignedToMemberId }

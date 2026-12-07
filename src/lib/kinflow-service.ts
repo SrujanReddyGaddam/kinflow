@@ -17,9 +17,12 @@ import {
   getTodayDateString,
   MoodState,
   SkillPreferences,
+  TaskBucket,
   TaskCategory,
+  TaskRecurrence,
   TaskStatus,
   TaskUrgency,
+  TimeOfDaySlot,
 } from "./types";
 
 async function resolveHousehold(householdId?: string | null) {
@@ -39,21 +42,54 @@ export async function getDashboardPayload(
   if (!household) return null;
 
   const today = getTodayDateString();
-  const [members, checkIns, tasks, gratitudePings] = await Promise.all([
+  let [members, checkIns, tasks, gratitudePings] = await Promise.all([
     repo.getMembers(household.id),
     repo.getCheckInsForDate(household.id, today),
     repo.getTasks(household.id),
     repo.getRecentGratitude(household.id, 15),
   ]);
 
+  // Automatically re-open recurring routines when a new day/week/month starts
+  const now = new Date();
+  const tasksToReset = tasks.filter((t) => {
+    if (t.status !== "completed" || t.recurrence === "none" || !t.completedAt) {
+      return false;
+    }
+    const completedDate = new Date(t.completedAt);
+    const completedDay = getTodayDateString(completedDate);
+    if (t.recurrence === "daily") {
+      return completedDay !== today;
+    }
+    const daysElapsed =
+      (now.getTime() - completedDate.getTime()) / (24 * 60 * 60 * 1000);
+    if (t.recurrence === "weekly") return daysElapsed >= 6.5;
+    if (t.recurrence === "monthly") return daysElapsed >= 27;
+    return false;
+  });
+
+  if (tasksToReset.length > 0) {
+    await Promise.all(
+      tasksToReset.map((t) =>
+        repo.updateTask(t.id, {
+          status: t.assignedToMemberId ? "suggested" : "unassigned",
+          completedAt: null,
+          actualWeightedPoints: null,
+          passedByMemberIds: [],
+          bonusAppreciation: false,
+        })
+      )
+    );
+    tasks = await repo.getTasks(household.id);
+  }
+
   const todayCheckIns: Record<string, DailyCheckInDTO> = {};
   for (const ci of checkIns) {
     todayCheckIns[ci.memberId] = ci;
   }
 
-  const now = new Date();
+  const activeAppMembers = members.filter((m) => m.usesApp !== false);
   const states = buildEffectiveMemberStates(
-    members,
+    activeAppMembers.length > 0 ? activeAppMembers : members,
     todayCheckIns,
     tasks,
     household.fairnessWindowDays,
@@ -304,18 +340,25 @@ export async function createSimpleTaskAction(params: {
   baseEffortPoints?: number;
   isInvisibleLabor: boolean;
   urgency: TaskUrgency;
+  timeOfDay?: TimeOfDaySlot;
+  recurrence?: TaskRecurrence;
+  bucket?: TaskBucket;
   assignedToMemberId?: string | null; // null/undefined => let KinFlow gently balance it
 }): Promise<DashboardPayload | null> {
   const repo = getRepository();
   const household = await resolveHousehold(params.householdId);
   if (!household) return null;
 
-  const estimatedMinutes = Math.max(5, Math.min(240, Math.round(params.estimatedMinutes)));
+  const estimatedMinutes = Math.max(
+    5,
+    Math.min(240, Math.round(params.estimatedMinutes))
+  );
   const baseEffortPoints =
     params.baseEffortPoints !== undefined
       ? Math.max(5, Math.min(50, Math.round(params.baseEffortPoints)))
       : Math.max(5, Math.min(50, Math.round(estimatedMinutes * 0.9)));
 
+  const bucket = params.bucket ?? "routine";
   const hasExplicitAssignee = Boolean(params.assignedToMemberId);
 
   await repo.createTasks([
@@ -327,18 +370,68 @@ export async function createSimpleTaskAction(params: {
       estimatedMinutes,
       isInvisibleLabor: params.isInvisibleLabor,
       urgency: params.urgency,
-      status: hasExplicitAssignee ? "suggested" : "unassigned",
+      timeOfDay: params.timeOfDay ?? "anytime",
+      recurrence: params.recurrence ?? "none",
+      bucket,
+      status: hasExplicitAssignee
+        ? "suggested"
+        : bucket === "supplies_research"
+          ? "unassigned"
+          : "unassigned",
       assignedToMemberId: params.assignedToMemberId ?? null,
       aiRationale: hasExplicitAssignee
-        ? "Added directly — no AI needed for this one."
-        : null,
+        ? "Added directly — right where you wanted it."
+        : bucket === "supplies_research"
+          ? "Saved in Supplies & Research so it won't become a last-minute scramble."
+          : null,
     },
   ]);
 
-  if (hasExplicitAssignee) {
+  if (hasExplicitAssignee || bucket === "supplies_research") {
     return getDashboardPayload(household.id);
   }
   return rebalanceHousehold(household.id);
+}
+
+export async function logCaregiverWorkAction(params: {
+  householdId?: string | null;
+  caregiverMemberId: string;
+  title: string;
+  category: TaskCategory;
+  estimatedMinutes: number;
+  isInvisibleLabor?: boolean;
+}): Promise<DashboardPayload | null> {
+  const repo = getRepository();
+  const household = await resolveHousehold(params.householdId);
+  if (!household) return null;
+
+  const mins = Math.max(5, Math.min(180, Math.round(params.estimatedMinutes)));
+  const basePts = Math.max(10, Math.min(50, Math.round(mins * 0.95)));
+  const weightedPts = params.isInvisibleLabor
+    ? Math.round(basePts * 1.15 * 10) / 10
+    : basePts;
+
+  await repo.createTasks([
+    {
+      householdId: household.id,
+      title: params.title.trim(),
+      category: params.category,
+      baseEffortPoints: basePts,
+      estimatedMinutes: mins,
+      isInvisibleLabor: Boolean(params.isInvisibleLabor),
+      urgency: "today",
+      timeOfDay: "anytime",
+      recurrence: "none",
+      bucket: "routine",
+      status: "completed",
+      assignedToMemberId: params.caregiverMemberId,
+      aiRationale: "Logged with gratitude for family care.",
+      completedAt: new Date(),
+      actualWeightedPoints: weightedPts,
+    },
+  ]);
+
+  return getDashboardPayload(household.id);
 }
 
 export async function updateTaskStatusAction(params: {
@@ -349,9 +442,13 @@ export async function updateTaskStatusAction(params: {
   baseEffortPoints?: number;
   isInvisibleLabor?: boolean;
   urgency?: TaskUrgency;
+  timeOfDay?: TimeOfDaySlot;
+  recurrence?: TaskRecurrence;
+  bucket?: TaskBucket;
   status?: TaskStatus;
   assignedToMemberId?: string | null;
   rebalanceIfAuto?: boolean;
+  reopen?: boolean;
 }): Promise<DashboardPayload | null> {
   const repo = getRepository();
   const task = await repo.getTaskById(params.taskId);
@@ -381,13 +478,25 @@ export async function updateTaskStatusAction(params: {
       ? { isInvisibleLabor: params.isInvisibleLabor }
       : {}),
     ...(params.urgency !== undefined ? { urgency: params.urgency } : {}),
-    ...(params.status !== undefined
-      ? { status: params.status }
-      : switchingToAuto
-        ? { status: "unassigned" }
-        : params.assignedToMemberId
-          ? { status: "suggested" }
-          : {}),
+    ...(params.timeOfDay !== undefined ? { timeOfDay: params.timeOfDay } : {}),
+    ...(params.recurrence !== undefined ? { recurrence: params.recurrence } : {}),
+    ...(params.bucket !== undefined ? { bucket: params.bucket } : {}),
+    ...(params.reopen
+      ? {
+          status:
+            params.assignedToMemberId ?? task.assignedToMemberId
+              ? "suggested"
+              : "unassigned",
+          completedAt: null,
+          actualWeightedPoints: null,
+        }
+      : params.status !== undefined
+        ? { status: params.status }
+        : switchingToAuto
+          ? { status: "unassigned" }
+          : params.assignedToMemberId
+            ? { status: "suggested" }
+            : {}),
     ...(params.assignedToMemberId !== undefined
       ? { assignedToMemberId: params.assignedToMemberId }
       : {}),

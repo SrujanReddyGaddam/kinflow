@@ -15,6 +15,7 @@ const maya: MemberDTO = {
   name: "Maya",
   role: "Partner",
   avatarColor: "#6B8E78",
+  usesApp: true,
   skillPreferences: {
     baby_care: 5,
     kitchen: 3,
@@ -30,6 +31,7 @@ const alex: MemberDTO = {
   name: "Alex",
   role: "Partner",
   avatarColor: "#C47457",
+  usesApp: true,
   skillPreferences: {
     baby_care: 3,
     kitchen: 5,
@@ -47,6 +49,9 @@ function makeTask(overrides: Partial<TaskDTO> & { id: string; title: string }): 
     estimatedMinutes: 20,
     isInvisibleLabor: false,
     urgency: "today",
+    timeOfDay: "anytime",
+    recurrence: "none",
+    bucket: "routine",
     status: "unassigned",
     assignedToMemberId: null,
     aiRationale: null,
@@ -406,5 +411,75 @@ describe("KinFlow AI Load-Balancing Engine", () => {
     expect(nudges["alex"]?.targetMemberId).toBe("maya");
     expect(nudges["alex"]?.prompt).toContain("Maya carried extra weight");
     expect(nudges["alex"]?.presets.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("never auto-assigns tasks to offline caregivers (usesApp: false) and surfaces in-person gratitude nudges for them", () => {
+    const oneDayAgo = new Date(
+      BASE_NOW.getTime() - 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    const dad: MemberDTO = {
+      id: "dad",
+      householdId: "hh-1",
+      name: "Dad",
+      role: "Grandparent",
+      avatarColor: "#8A6E94",
+      usesApp: false,
+      skillPreferences: {
+        baby_care: 4,
+        kitchen: 5,
+        cleaning: 5,
+        errands: 3,
+        admin_mental_load: 2,
+      },
+    };
+
+    const tasks: TaskDTO[] = [
+      makeTask({
+        id: "dad-log-1",
+        title: "Cleaned kitchen & vacuumed floors",
+        category: "cleaning",
+        status: "completed",
+        assignedToMemberId: "dad",
+        completedAt: oneDayAgo,
+        actualWeightedPoints: 50,
+      }),
+      makeTask({
+        id: "alex-log-1",
+        title: "Bottles",
+        category: "baby_care",
+        status: "completed",
+        assignedToMemberId: "alex",
+        completedAt: oneDayAgo,
+        actualWeightedPoints: 25,
+      }),
+      makeTask({
+        id: "new-vacuum",
+        title: "Vacuum downstairs play floor",
+        category: "cleaning",
+        status: "unassigned",
+        estimatedMinutes: 15,
+      }),
+    ];
+
+    const balanced = rebalanceHouseholdTasks({
+      members: [maya, alex, dad],
+      checkInsByMember: {
+        maya: makeCheckIn("maya", { energyLevel: 70, availableMinutes: 45 }),
+        alex: makeCheckIn("alex", { energyLevel: 75, availableMinutes: 60 }),
+      },
+      tasks,
+      now: BASE_NOW,
+    });
+
+    // Dad must NOT receive auto-assigned chores
+    const vacuumAssign = balanced.assignments.find((a) => a.taskId === "new-vacuum");
+    expect(vacuumAssign?.assignedToMemberId).not.toBe("dad");
+
+    // Both Maya & Alex receive an in-person gratitude nudge for Dad
+    const nudges = computeGratitudeNudges([maya, alex, dad], tasks, BASE_NOW);
+    expect(nudges["maya"]?.targetMemberId).toBe("dad");
+    expect(nudges["maya"]?.targetUsesApp).toBe(false);
+    expect(nudges["alex"]?.targetMemberId).toBe("dad");
   });
 });

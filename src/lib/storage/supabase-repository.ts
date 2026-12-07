@@ -14,10 +14,13 @@ import {
   MemberDTO,
   MoodState,
   SkillPreferences,
+  TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskRecurrence,
   TaskStatus,
   TaskUrgency,
+  TimeOfDaySlot,
 } from "@/lib/types";
 
 interface HouseholdRow {
@@ -34,6 +37,7 @@ interface MemberRow {
   name: string;
   role: string;
   avatar_color: string;
+  uses_app?: boolean;
   skill_preferences: Partial<SkillPreferences> | string;
 }
 
@@ -57,6 +61,9 @@ interface TaskRow {
   estimated_minutes: number;
   is_invisible_labor: boolean;
   urgency: string;
+  time_of_day?: string;
+  recurrence?: string;
+  bucket?: string;
   status: string;
   assigned_to_member_id: string | null;
   ai_rationale: string | null;
@@ -115,6 +122,7 @@ function mapMember(row: MemberRow): MemberDTO {
     name: row.name,
     role: row.role,
     avatarColor: row.avatar_color,
+    usesApp: row.uses_app !== false,
     skillPreferences: normalizeSkills(row.skill_preferences),
   };
 }
@@ -142,6 +150,9 @@ function mapTask(row: TaskRow): TaskDTO {
     estimatedMinutes: row.estimated_minutes,
     isInvisibleLabor: Boolean(row.is_invisible_labor),
     urgency: row.urgency as TaskUrgency,
+    timeOfDay: (row.time_of_day as TimeOfDaySlot) || "anytime",
+    recurrence: (row.recurrence as TaskRecurrence) || "none",
+    bucket: (row.bucket as TaskBucket) || "routine",
     status: row.status as TaskStatus,
     assignedToMemberId: row.assigned_to_member_id,
     aiRationale: row.ai_rationale,
@@ -245,6 +256,7 @@ export class SupabaseKinFlowRepository implements KinFlowRepository {
               name: m.name,
               role: m.role,
               avatar_color: m.avatarColor,
+              uses_app: m.usesApp ?? true,
               skill_preferences: m.skillPreferences,
             })),
           })
@@ -368,9 +380,14 @@ export class SupabaseKinFlowRepository implements KinFlowRepository {
         estimated_minutes: Math.max(5, input.estimatedMinutes),
         is_invisible_labor: input.isInvisibleLabor,
         urgency: input.urgency,
+        time_of_day: input.timeOfDay ?? "anytime",
+        recurrence: input.recurrence ?? "none",
+        bucket: input.bucket ?? "routine",
         status: input.status ?? "unassigned",
         assigned_to_member_id: input.assignedToMemberId ?? null,
         ai_rationale: input.aiRationale ?? null,
+        completed_at: input.completedAt ? input.completedAt.toISOString() : null,
+        actual_weighted_points: input.actualWeightedPoints ?? null,
       })),
     });
     return rows.map(mapTask);
@@ -387,6 +404,9 @@ export class SupabaseKinFlowRepository implements KinFlowRepository {
     if (patch.isInvisibleLabor !== undefined)
       body.is_invisible_labor = patch.isInvisibleLabor;
     if (patch.urgency !== undefined) body.urgency = patch.urgency;
+    if (patch.timeOfDay !== undefined) body.time_of_day = patch.timeOfDay;
+    if (patch.recurrence !== undefined) body.recurrence = patch.recurrence;
+    if (patch.bucket !== undefined) body.bucket = patch.bucket;
     if (patch.status !== undefined) body.status = patch.status;
     if (patch.assignedToMemberId !== undefined)
       body.assigned_to_member_id = patch.assignedToMemberId;

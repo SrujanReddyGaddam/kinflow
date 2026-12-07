@@ -27,6 +27,7 @@ model Member {
   name             String
   role             String
   avatarColor      String   @map("avatar_color")
+  usesApp          Boolean  @default(true) @map("uses_app")
   skillPreferences String   @map("skill_preferences") // JSON map: category -> 1..5
   createdAt        DateTime @default(now()) @map("created_at")
 
@@ -67,6 +68,9 @@ model Task {
   estimatedMinutes     Int       @map("estimated_minutes")
   isInvisibleLabor     Boolean   @default(false) @map("is_invisible_labor")
   urgency              String    @default("today") // now | today | flexible
+  timeOfDay            String    @default("anytime") @map("time_of_day") // morning | midday | evening | anytime
+  recurrence           String    @default("none") // none | daily | weekly | monthly
+  bucket               String    @default("routine") // routine | supplies_research
   status               String    @default("unassigned") // unassigned | suggested | in_progress | completed | deferred
   assignedToMemberId   String?   @map("assigned_to_member_id")
   aiRationale          String?   @map("ai_rationale")

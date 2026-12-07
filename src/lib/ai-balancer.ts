@@ -285,11 +285,16 @@ export function rebalanceHouseholdTasks(params: {
     tasks,
     fairnessWindowDays = 14,
     now = new Date(),
-    maxFocusPerMember = 4,
+    maxFocusPerMember = 5,
   } = params;
 
+  // Protect offline caregivers (e.g. grandparents who don't use the app)
+  // from ever being auto-assigned unasked tasks!
+  const activeAppMembers = members.filter((m) => m.usesApp !== false);
+  const poolMembers = activeAppMembers.length > 0 ? activeAppMembers : members;
+
   const states = buildEffectiveMemberStates(
-    members,
+    poolMembers,
     checkInsByMember,
     tasks,
     fairnessWindowDays,
@@ -327,12 +332,19 @@ export function rebalanceHouseholdTasks(params: {
     }
   }
 
-  // Filter tasks eligible for balancing (skip completed and actively in_progress)
+  // Filter tasks eligible for balancing:
+  // - skip completed, actively in_progress, and supplies_research items
+  // - skip tasks already manually held by an offline caregiver (usesApp === false)
+  const offlineMemberIds = new Set(
+    members.filter((m) => m.usesApp === false).map((m) => m.id)
+  );
   const activePool = tasks.filter(
     (t) =>
-      t.status === "unassigned" ||
-      t.status === "suggested" ||
-      t.status === "deferred"
+      t.bucket !== "supplies_research" &&
+      !(t.assignedToMemberId && offlineMemberIds.has(t.assignedToMemberId)) &&
+      (t.status === "unassigned" ||
+        t.status === "suggested" ||
+        t.status === "deferred")
   );
 
   // Sort by urgency: now -> today -> flexible, then lighter/faster tasks first inside same urgency
@@ -638,9 +650,20 @@ export function computeGratitudeNudges(
   // Avoid noisy nudges if virtually nothing was logged in 3 days
   if (total3DayPoints < 25) return result;
 
-  const heavyCarrier = members.find(
+  // Trigger gratitude nudge if:
+  // 1) An offline caregiver (like Mom/Dad) carried >35% of the household's weighted effort over 3 days
+  //    so the app users remember to thank them in person & step in so they're never taken for granted, OR
+  // 2) Any member carried >65% of weighted effort over 3 days.
+  const offlineHeavyCarrier = members
+    .filter((m) => m.usesApp === false)
+    .sort((a, b) => memberPoints[b.id] - memberPoints[a.id])
+    .find((m) => memberPoints[m.id] / total3DayPoints > 0.35);
+
+  const generalHeavyCarrier = members.find(
     (m) => memberPoints[m.id] / total3DayPoints > 0.65
   );
+
+  const heavyCarrier = generalHeavyCarrier ?? offlineHeavyCarrier;
 
   if (!heavyCarrier) return result;
 
@@ -665,17 +688,28 @@ export function computeGratitudeNudges(
       ? `${catLabels[0]} and ${catLabels[1]}`
       : catLabels[0] ?? "household care";
 
+  const isOfflineHelper = heavyCarrier.usesApp === false;
+
   const nudge: GratitudeNudge = {
     targetMemberId: heavyCarrier.id,
     targetMemberName: heavyCarrier.name,
+    targetUsesApp: !isOfflineHelper,
     topCategories,
     sharePercent,
-    prompt: `${heavyCarrier.name} carried extra weight with ${categoryPhrase} lately. Send a quick thank-you?`,
-    presets: [
-      `Thank you for carrying so much of the ${categoryPhrase} lately — I really see it 💛`,
-      `Appreciate you holding down ${categoryPhrase} these past few days. Let me take the next shift 🌿`,
-      `Huge thank-you for all the extra care you've poured into home lately ✨`,
-    ],
+    prompt: isOfflineHelper
+      ? `${heavyCarrier.name} has carried extra weight with ${categoryPhrase} lately. Remember to thank them in person or step in tonight?`
+      : `${heavyCarrier.name} carried extra weight with ${categoryPhrase} lately. Send a quick thank-you?`,
+    presets: isOfflineHelper
+      ? [
+          `Thanked ${heavyCarrier.name} in person for all the ${categoryPhrase} care 💛`,
+          `Made evening chai & told ${heavyCarrier.name} we appreciate everything they do ☕`,
+          `Stepping in tonight so ${heavyCarrier.name} can rest and put their feet up 🌿`,
+        ]
+      : [
+          `Thank you for carrying so much of the ${categoryPhrase} lately — I really see it 💛`,
+          `Appreciate you holding down ${categoryPhrase} these past few days. Let me take the next shift 🌿`,
+          `Huge thank-you for all the extra care you've poured into home lately ✨`,
+        ],
   };
 
   // Privately surface ONLY to other members — never to the heavy carrier themselves
