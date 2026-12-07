@@ -2,17 +2,31 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { X, Trash2, Sparkles, Eye, Clock, Check, Repeat } from "lucide-react";
+import {
+  X,
+  Trash2,
+  Sparkles,
+  Eye,
+  Clock,
+  Check,
+  Repeat,
+  Calendar,
+  Flag,
+} from "lucide-react";
 import {
   CATEGORY_META,
+  getTodayDateString,
   MemberDTO,
+  PRIORITY_META,
   TASK_BUCKETS,
   TASK_CATEGORIES,
+  TASK_PRIORITIES,
   TASK_RECURRENCES,
   TASK_URGENCIES,
   TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskPriority,
   TaskRecurrence,
   TaskUrgency,
   TIME_OF_DAY_META,
@@ -25,6 +39,8 @@ export interface TaskEditorSavePayload {
   category: TaskCategory;
   estimatedMinutes: number;
   urgency: TaskUrgency;
+  priority: TaskPriority;
+  dueDate: string | null;
   timeOfDay: TimeOfDaySlot;
   recurrence: TaskRecurrence;
   bucket: TaskBucket;
@@ -45,18 +61,18 @@ interface TaskEditorModalProps {
 
 const MINUTE_OPTIONS = [5, 10, 15, 20, 30, 45, 60];
 
-const URGENCY_LABELS: Record<TaskUrgency, string> = {
-  now: "Now",
-  today: "Today",
-  flexible: "Flexible",
-};
-
 const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
-  none: "One-time",
-  daily: "Daily",
+  none: "One-Time",
+  daily: "Daily Duty",
   weekly: "Weekly",
   monthly: "Monthly",
 };
+
+function offsetDateStr(daysFromNow: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromNow);
+  return getTodayDateString(d);
+}
 
 export function TaskEditorModal({
   mode,
@@ -70,12 +86,17 @@ export function TaskEditorModal({
 }: TaskEditorModalProps) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [category, setCategory] = useState<TaskCategory>(
-    task?.category ?? (defaultBucket === "supplies_research" ? "errands" : "kitchen")
+    task?.category ??
+      (defaultBucket === "supplies_research" ? "errands" : "admin_mental_load")
   );
   const [estimatedMinutes, setEstimatedMinutes] = useState<number>(
     task?.estimatedMinutes ?? 15
   );
+  const [priority, setPriority] = useState<TaskPriority>(
+    task?.priority ?? "normal"
+  );
   const [urgency, setUrgency] = useState<TaskUrgency>(task?.urgency ?? "today");
+  const [dueDate, setDueDate] = useState<string>(task?.dueDate ?? "");
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDaySlot>(
     task?.timeOfDay ?? "anytime"
   );
@@ -93,12 +114,14 @@ export function TaskEditorModal({
       ? (task?.assignedToMemberId ?? null)
       : defaultBucket === "supplies_research"
         ? null
-        : activeMemberId
+        : null // Default to Auto-balance so KinFlow assigns between Srujan & Sumarika, or pick directly!
   );
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const appMembers = members.filter((m) => m.usesApp !== false);
+
+  const isDailyDuty = recurrence === "daily";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +132,9 @@ export function TaskEditorModal({
         title: title.trim(),
         category,
         estimatedMinutes,
-        urgency,
+        urgency: priority === "critical" ? "now" : urgency,
+        priority,
+        dueDate: dueDate.trim() ? dueDate.trim() : null,
         timeOfDay,
         recurrence,
         bucket,
@@ -133,6 +158,11 @@ export function TaskEditorModal({
     }
   };
 
+  const todayStr = offsetDateStr(0);
+  const tomorrowStr = offsetDateStr(1);
+  const in3DaysStr = offsetDateStr(3);
+  const nextWeekStr = offsetDateStr(7);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#292524]/40 p-4 backdrop-blur-xs">
       <motion.div
@@ -150,10 +180,10 @@ export function TaskEditorModal({
         </button>
 
         <h2 className="text-lg font-semibold text-[#292524]">
-          {mode === "create" ? "Add a Task" : "Edit Task"}
+          {mode === "create" ? "Add Task or Daily Duty" : "Edit Task"}
         </h2>
         <p className="mt-0.5 text-xs text-[#78716C]">
-          Set timing, repeat schedule, or place it in Supplies &amp; Research.
+          Daily duties repeat in their time window; one-time tasks rank by priority, financial/return urgency, and deadline.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -173,42 +203,121 @@ export function TaskEditorModal({
               maxLength={140}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Clean Aaryan's play mat, Costco diapers, baby-proof outlets"
+              placeholder="e.g., Return Amazon package, Pay water bill, Morning crawl floor clean"
               className="w-full rounded-2xl border border-[#E5DDD0] bg-white px-4 py-2.5 text-sm text-[#292524] placeholder:text-[#9A9188] focus:border-[#557761] focus:outline-none"
             />
           </div>
 
-          {/* Where does it live? Routine vs Supplies & Research */}
+          {/* Step 1: Daily Duty vs One-Time (plus Weekly/Monthly) */}
           <div>
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-              List
+            <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+              <Repeat className="h-3.5 w-3.5 text-[#557761]" />
+              Duty Type / Cadence
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              {TASK_BUCKETS.map((b) => {
-                const selected = bucket === b;
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {TASK_RECURRENCES.map((r) => {
+                const selected = recurrence === r;
                 return (
                   <button
-                    key={b}
+                    key={r}
                     type="button"
-                    onClick={() => setBucket(b)}
-                    className={`rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                    onClick={() => {
+                      setRecurrence(r);
+                      if (r === "daily" && timeOfDay === "anytime") {
+                        setTimeOfDay("morning");
+                      }
+                    }}
+                    className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                       selected
                         ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
                         : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
                     }`}
                   >
-                    {b === "routine" ? "Today's Routine" : "Supplies & Research"}
+                    {RECURRENCE_LABELS[r]}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Time of Day (for routines) */}
+          {/* Priority Selector */}
+          <div>
+            <p className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+              <Flag className="h-3.5 w-3.5 text-[#C47457]" />
+              Priority
+            </p>
+            <p className="mb-2 text-[11px] text-[#8C837A]">
+              Returns, bills &amp; financial items automatically rank above routine chores like bathroom cleaning.
+            </p>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {TASK_PRIORITIES.map((p) => {
+                const meta = PRIORITY_META[p];
+                const selected = priority === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPriority(p)}
+                    className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                      selected
+                        ? `${meta.badgeClass} ring-2 ring-[#557761]/20`
+                        : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                    }`}
+                  >
+                    {meta.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Timeline / Deadline (especially helpful for One-Time tasks!) */}
+          {!isDailyDuty && (
+            <div>
+              <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                <Calendar className="h-3.5 w-3.5 text-[#58678C]" />
+                Deadline / Timeline
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: "No deadline", value: "" },
+                  { label: "Today", value: todayStr },
+                  { label: "Tomorrow", value: tomorrowStr },
+                  { label: "In 3 days", value: in3DaysStr },
+                  { label: "Next week", value: nextWeekStr },
+                ].map((opt) => {
+                  const selected = dueDate === opt.value;
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setDueDate(opt.value)}
+                      className={`rounded-xl border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        selected
+                          ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                          : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  aria-label="Custom deadline date"
+                  className="rounded-xl border border-[#E5DDD0] bg-white px-2.5 py-1.5 text-xs text-[#292524] focus:border-[#557761] focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Time of Day (shown for Daily Duties or Routine tasks) */}
           {bucket === "routine" && (
             <div>
               <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-                Time of Day
+                Time of Day Window
               </p>
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {TIME_OF_DAY_SLOTS.map((slot) => {
@@ -225,7 +334,14 @@ export function TaskEditorModal({
                           : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
                       }`}
                     >
-                      {meta.emoji} {slot === "evening" ? "Evening" : slot === "midday" ? "Midday" : slot === "morning" ? "Morning" : "Anytime"}
+                      {meta.emoji}{" "}
+                      {slot === "evening"
+                        ? "Evening"
+                        : slot === "midday"
+                          ? "Midday"
+                          : slot === "morning"
+                            ? "Morning"
+                            : "Anytime"}
                     </button>
                   );
                 })}
@@ -233,66 +349,93 @@ export function TaskEditorModal({
             </div>
           )}
 
-          {/* Category */}
-          <div>
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-              Category
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {TASK_CATEGORIES.map((cat) => {
-                const meta = CATEGORY_META[cat];
-                const selected = category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                      selected
-                        ? `${meta.badgeClass} ring-2 ring-[#557761]/25`
-                        : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
-                    }`}
-                  >
-                    {meta.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Repeats + Urgency */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-                <Repeat className="h-3.5 w-3.5 text-[#557761]" />
-                Repeats
+          {/* Category + List Bucket */}
+          <div className="grid gap-4 sm:grid-cols-12">
+            <div className="sm:col-span-7">
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                Category
               </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {TASK_RECURRENCES.map((r) => {
-                  const selected = recurrence === r;
+              <div className="flex flex-wrap gap-1.5">
+                {TASK_CATEGORIES.map((cat) => {
+                  const meta = CATEGORY_META[cat];
+                  const selected = category === cat;
                   return (
                     <button
-                      key={r}
+                      key={cat}
                       type="button"
-                      onClick={() => setRecurrence(r)}
-                      className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      onClick={() => setCategory(cat)}
+                      className={`rounded-xl border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                         selected
-                          ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
+                          ? `${meta.badgeClass} ring-2 ring-[#557761]/25`
                           : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
                       }`}
                     >
-                      {RECURRENCE_LABELS[r]}
+                      {meta.shortLabel}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div>
+            <div className="sm:col-span-5">
               <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-                Priority
+                List
               </p>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-1 gap-1.5">
+                {TASK_BUCKETS.map((b) => {
+                  const selected = bucket === b;
+                  return (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => setBucket(b)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        selected
+                          ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
+                          : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                      }`}
+                    >
+                      {b === "routine" ? "Today (Duties & Tasks)" : "Supplies & Research"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Estimated Time + Urgency */}
+          <div className="grid gap-4 sm:grid-cols-12">
+            <div className="sm:col-span-7">
+              <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                <Clock className="h-3.5 w-3.5 text-[#58678C]" />
+                Time It Takes
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {MINUTE_OPTIONS.map((m) => {
+                  const selected = estimatedMinutes === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setEstimatedMinutes(m)}
+                      className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        selected
+                          ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                          : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                      }`}
+                    >
+                      {m}m
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="sm:col-span-5">
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                Urgency
+              </p>
+              <div className="grid grid-cols-3 gap-1">
                 {TASK_URGENCIES.map((u) => {
                   const selected = urgency === u;
                   return (
@@ -300,46 +443,17 @@ export function TaskEditorModal({
                       key={u}
                       type="button"
                       onClick={() => setUrgency(u)}
-                      className={`rounded-xl border px-2 py-2 text-center text-xs font-semibold transition cursor-pointer ${
+                      className={`rounded-xl border px-2 py-1.5 text-center text-[11px] font-semibold capitalize transition cursor-pointer ${
                         selected
-                          ? u === "now"
-                            ? "border-[#C47457] bg-[#F7E8E1] text-[#9A4E34]"
-                            : "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
+                          ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
                           : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
                       }`}
                     >
-                      {URGENCY_LABELS[u]}
+                      {u}
                     </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
-
-          {/* Estimated Minutes */}
-          <div>
-            <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
-              <Clock className="h-3.5 w-3.5 text-[#58678C]" />
-              Estimated Time
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {MINUTE_OPTIONS.map((m) => {
-                const selected = estimatedMinutes === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setEstimatedMinutes(m)}
-                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      selected
-                        ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
-                        : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
-                    }`}
-                  >
-                    {m}m
-                  </button>
-                );
-              })}
             </div>
           </div>
 
@@ -349,6 +463,19 @@ export function TaskEditorModal({
               Assign To
             </p>
             <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAssignedToMemberId(null)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  assignedToMemberId === null
+                    ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
+                    : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Auto-assign between us
+              </button>
+
               {appMembers.map((m) => {
                 const selected = assignedToMemberId === m.id;
                 const isMe = m.id === activeMemberId;
@@ -372,19 +499,6 @@ export function TaskEditorModal({
                   </button>
                 );
               })}
-
-              <button
-                type="button"
-                onClick={() => setAssignedToMemberId(null)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  assignedToMemberId === null
-                    ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
-                    : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {bucket === "supplies_research" ? "Shared List" : "Auto-balance"}
-              </button>
             </div>
           </div>
 
@@ -406,10 +520,10 @@ export function TaskEditorModal({
               />
               <div>
                 <p className="text-xs font-semibold text-[#292524]">
-                  Invisible Mental Load / Research
+                  Invisible Mental Load / Financial Admin
                 </p>
                 <p className="text-[11px] text-[#78716C]">
-                  Baby gear research, supply tracking, planning (+15% hidden equity)
+                  Bills, returns, baby research, supply tracking (+15% hidden equity)
                 </p>
               </div>
             </div>

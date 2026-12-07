@@ -2,13 +2,16 @@ import OpenAI from "openai";
 import {
   CATEGORY_META,
   DailyCheckInDTO,
+  getTodayDateString,
   GratitudeNudge,
   HarmonyPulse,
   MemberDTO,
   MoodState,
   TaskCategory,
   TaskDTO,
+  TaskPriority,
   TaskStatus,
+  TimeOfDaySlot,
 } from "./types";
 
 export interface EffectiveMemberState {
@@ -42,6 +45,101 @@ const DEFAULT_CHECKIN = {
   availableMinutes: 45,
   mercyPassesToday: 0,
 };
+
+const FINANCIAL_OR_DEADLINE_REGEX =
+  /\b(return|returns|refund|bill|bills|pay|payment|tax|taxes|invoice|credit card|bank|insurance|fee|renew|renewal|registration|warranty|deadline|expir|pediatrician|doctor|prescription|reimburse|mortgage|rent|utility|water bill|electric bill|irs|dmv)\b/i;
+
+/**
+ * Detects financial, return-window, medical, or strict-deadline tasks that should
+ * naturally outrank routine chores like cleaning a bathroom.
+ */
+export function isFinancialOrTimeSensitive(title: string): boolean {
+  return FINANCIAL_OR_DEADLINE_REGEX.test(title);
+}
+
+/**
+ * Returns the live Time-of-Day slot matching the local wall clock.
+ */
+export function getCurrentTimeOfDaySlot(now: Date = new Date()): TimeOfDaySlot {
+  const hour = now.getHours();
+  if (hour < 11) return "morning";
+  if (hour < 17) return "midday";
+  return "evening";
+}
+
+/**
+ * Returns whole calendar days until `dueDate` (YYYY-MM-DD). Negative = overdue, 0 = due today.
+ */
+export function getDaysUntilDueDate(
+  dueDate: string | null | undefined,
+  now: Date = new Date()
+): number | null {
+  if (!dueDate) return null;
+  const todayStr = getTodayDateString(now);
+  const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+  const dueMs = Date.parse(`${dueDate}T00:00:00Z`);
+  if (Number.isNaN(dueMs) || Number.isNaN(todayMs)) return null;
+  return Math.round((dueMs - todayMs) / (24 * 60 * 60 * 1000));
+}
+
+/**
+ * Computes a unified importance score for task scheduling & ordering:
+ * - Critical/High priority + financial/return keywords outrank routine chores (e.g. bathroom cleaning)
+ * - Near deadlines (overdue, due today, due tomorrow) escalate automatically
+ * - Daily duties maintain a reliable baseline so they are always staffed in their Time-of-Day window
+ */
+export function computeTaskImportanceScore(
+  task: Pick<
+    TaskDTO,
+    "title" | "priority" | "urgency" | "dueDate" | "recurrence" | "timeOfDay" | "estimatedMinutes" | "bonusAppreciation"
+  >,
+  now: Date = new Date()
+): number {
+  const priorityScores: Record<TaskPriority, number> = {
+    critical: 110,
+    high: 65,
+    normal: 25,
+    low: 0,
+  };
+  const urgencyScores: Record<string, number> = {
+    now: 35,
+    today: 15,
+    flexible: 0,
+  };
+
+  let score =
+    (priorityScores[task.priority] ?? 25) +
+    (urgencyScores[task.urgency] ?? 15);
+
+  if (isFinancialOrTimeSensitive(task.title)) {
+    score += 45;
+  }
+
+  const daysUntil = getDaysUntilDueDate(task.dueDate, now);
+  if (daysUntil !== null) {
+    if (daysUntil < 0) score += 120;
+    else if (daysUntil === 0) score += 95;
+    else if (daysUntil === 1) score += 75;
+    else if (daysUntil <= 3) score += 45;
+    else if (daysUntil <= 7) score += 20;
+  }
+
+  if (task.recurrence === "daily") {
+    score += 50;
+    if (task.timeOfDay === getCurrentTimeOfDaySlot(now)) {
+      score += 20;
+    }
+  }
+
+  if (task.bonusAppreciation) {
+    score += 18;
+  }
+
+  // Gentle quick-win tiebreaker (shorter tasks slightly favored inside equal importance)
+  score += Math.max(0, 10 - Math.floor(task.estimatedMinutes / 10));
+
+  return score;
+}
 
 /**
  * Determines whether a task counts as high-friction (physical/lengthy/draining).
@@ -235,6 +333,21 @@ export function buildDeterministicRationale(params: {
     return `Essential for now: flexible chores are paused so everyone can recharge tonight.`;
   }
 
+  const daysUntil = getDaysUntilDueDate(task.dueDate);
+  if (daysUntil !== null && daysUntil <= 1) {
+    const dueLabel =
+      daysUntil < 0 ? "overdue" : daysUntil === 0 ? "due today" : "due tomorrow";
+    return `Priority deadline (${dueLabel}) — scheduled ahead of routine chores & fits your ${chosen.availableMinutes}-min window.`;
+  }
+
+  if (task.priority === "critical" || isFinancialOrTimeSensitive(task.title)) {
+    return `Financial / high-priority item — ranked ahead of routine chores & matched to your ${chosen.availableMinutes}-min pocket.`;
+  }
+
+  if (task.recurrence === "daily" && task.timeOfDay !== "anytime") {
+    return `Daily ${task.timeOfDay} duty — matched to your rhythm so the household stays on track.`;
+  }
+
   if (lowEnergyOther && chosen.energyLevel >= 50) {
     return `Matched to you: fits your ${chosen.availableMinutes}-min window & ${lowEnergyOther.member.name} is running low on energy today.`;
   }
@@ -347,23 +460,27 @@ export function rebalanceHouseholdTasks(params: {
         t.status === "deferred")
   );
 
-  // Sort by urgency: now -> today -> flexible, then lighter/faster tasks first inside same urgency
-  const urgencyRank: Record<string, number> = { now: 0, today: 1, flexible: 2 };
+  // Sort by unified importance score:
+  // Critical/financial/returns & near deadlines + daily duties outrank routine low-priority chores
   const sortedPool = [...activePool].sort((a, b) => {
-    const uDiff = urgencyRank[a.urgency] - urgencyRank[b.urgency];
-    if (uDiff !== 0) return uDiff;
-    if (a.bonusAppreciation !== b.bonusAppreciation) {
-      return a.bonusAppreciation ? -1 : 1;
-    }
+    const scoreDiff =
+      computeTaskImportanceScore(b, now) - computeTaskImportanceScore(a, now);
+    if (scoreDiff !== 0) return scoreDiff;
     return a.estimatedMinutes - b.estimatedMinutes;
   });
 
   const assignments: BalancedTaskAssignment[] = [];
 
   for (const task of sortedPool) {
-    // Edge case: When ALL members are exhausted, defer ALL flexible tasks immediately
-    // and also defer non-essential `today` tasks so only essential `now` tasks surface.
-    if (allExhaustedMode && task.urgency !== "now") {
+    const daysUntil = getDaysUntilDueDate(task.dueDate, now);
+    const isCriticalOrDueNow =
+      task.urgency === "now" ||
+      task.priority === "critical" ||
+      (daysUntil !== null && daysUntil <= 0);
+
+    // Edge case: When ALL members are exhausted, defer ALL flexible/non-critical tasks immediately
+    // and surface only essential `now` / critical / due-today tasks.
+    if (allExhaustedMode && !isCriticalOrDueNow) {
       assignments.push({
         taskId: task.id,
         status: "deferred",
@@ -701,7 +818,7 @@ export function computeGratitudeNudges(
       : `${heavyCarrier.name} carried extra weight with ${categoryPhrase} lately. Send a quick thank-you?`,
     presets: isOfflineHelper
       ? [
-          `Thanked ${heavyCarrier.name} in person for all the ${categoryPhrase} care 💛`,
+          `Thanked ${heavyCarrier.name} in person for all the ${categoryPhrase} lately 💛`,
           `Made evening chai & told ${heavyCarrier.name} we appreciate everything they do ☕`,
           `Stepping in tonight so ${heavyCarrier.name} can rest and put their feet up 🌿`,
         ]

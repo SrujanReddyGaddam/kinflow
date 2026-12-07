@@ -1,11 +1,19 @@
 import OpenAI from "openai";
 import { z } from "zod";
 import {
+  getTodayDateString,
   TASK_CATEGORIES,
+  TASK_PRIORITIES,
+  TASK_RECURRENCES,
   TASK_URGENCIES,
   TaskCategory,
+  TaskPriority,
+  TaskRecurrence,
   TaskUrgency,
+  TIME_OF_DAY_SLOTS,
+  TimeOfDaySlot,
 } from "./types";
+import { isFinancialOrTimeSensitive } from "./ai-balancer";
 
 export interface ParsedQuickAddTask {
   title: string;
@@ -14,6 +22,10 @@ export interface ParsedQuickAddTask {
   estimatedMinutes: number;
   isInvisibleLabor: boolean;
   urgency: TaskUrgency;
+  priority: TaskPriority;
+  dueDate: string | null;
+  timeOfDay: TimeOfDaySlot;
+  recurrence: TaskRecurrence;
 }
 
 const ParsedTaskSchema = z.object({
@@ -25,6 +37,10 @@ const ParsedTaskSchema = z.object({
       estimatedMinutes: z.number().int().min(5).max(120),
       isInvisibleLabor: z.boolean(),
       urgency: z.enum(TASK_URGENCIES),
+      priority: z.enum(TASK_PRIORITIES).optional().default("normal"),
+      dueDate: z.string().nullable().optional().default(null),
+      timeOfDay: z.enum(TIME_OF_DAY_SLOTS).optional().default("anytime"),
+      recurrence: z.enum(TASK_RECURRENCES).optional().default("none"),
     })
   ),
 });
@@ -174,6 +190,42 @@ export function parseQuickAddDeterministic(input: string): ParsedQuickAddTask[] 
       }
     }
 
+    // Priority, due date, time-of-day, and daily recurrence inference
+    let priority: TaskPriority = "normal";
+    if (isFinancialOrTimeSensitive(segment) || /\b(critical|asap|must do)\b/i.test(lower)) {
+      priority = "critical";
+    } else if (urgency === "now" || /\b(important|high priority)\b/i.test(lower)) {
+      priority = "high";
+    } else if (urgency === "flexible" || /\b(bathroom|whenever|sometime|eventually)\b/i.test(lower)) {
+      priority = "low";
+    }
+
+    let dueDate: string | null = null;
+    const now = new Date();
+    if (/\b(today|tonight)\b/i.test(lower)) {
+      dueDate = getTodayDateString(now);
+    } else if (/\btomorrow\b/i.test(lower)) {
+      dueDate = getTodayDateString(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+    }
+
+    let timeOfDay: TimeOfDaySlot = "anytime";
+    if (/\b(morning|breakfast|chai|tea|7am|8am|9am)\b/i.test(lower)) {
+      timeOfDay = "morning";
+    } else if (/\b(afternoon|midday|lunch)\b/i.test(lower)) {
+      timeOfDay = "midday";
+    } else if (/\b(evening|night|tonight|bedtime|dinner|10pm)\b/i.test(lower)) {
+      timeOfDay = "evening";
+    }
+
+    let recurrence: TaskRecurrence = "none";
+    if (/\b(daily|every day|everyday|every morning|every night)\b/i.test(lower)) {
+      recurrence = "daily";
+    } else if (/\b(weekly|every week)\b/i.test(lower)) {
+      recurrence = "weekly";
+    } else if (/\b(monthly|every month)\b/i.test(lower)) {
+      recurrence = "monthly";
+    }
+
     tasks.push({
       title: cleaned,
       category,
@@ -181,6 +233,10 @@ export function parseQuickAddDeterministic(input: string): ParsedQuickAddTask[] 
       estimatedMinutes,
       isInvisibleLabor,
       urgency,
+      priority,
+      dueDate,
+      timeOfDay,
+      recurrence,
     });
   }
 

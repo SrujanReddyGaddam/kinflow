@@ -19,6 +19,7 @@ import {
   SkillPreferences,
   TaskBucket,
   TaskCategory,
+  TaskPriority,
   TaskRecurrence,
   TaskStatus,
   TaskUrgency,
@@ -279,6 +280,10 @@ export async function quickAddTasksAction(params: {
       estimatedMinutes: p.estimatedMinutes,
       isInvisibleLabor: p.isInvisibleLabor,
       urgency: p.urgency,
+      priority: p.priority,
+      dueDate: p.dueDate,
+      timeOfDay: p.timeOfDay,
+      recurrence: p.recurrence,
       status: "unassigned",
     }))
   );
@@ -340,6 +345,8 @@ export async function createSimpleTaskAction(params: {
   baseEffortPoints?: number;
   isInvisibleLabor: boolean;
   urgency: TaskUrgency;
+  priority?: TaskPriority;
+  dueDate?: string | null;
   timeOfDay?: TimeOfDaySlot;
   recurrence?: TaskRecurrence;
   bucket?: TaskBucket;
@@ -370,6 +377,8 @@ export async function createSimpleTaskAction(params: {
       estimatedMinutes,
       isInvisibleLabor: params.isInvisibleLabor,
       urgency: params.urgency,
+      priority: params.priority ?? "normal",
+      dueDate: params.dueDate ?? null,
       timeOfDay: params.timeOfDay ?? "anytime",
       recurrence: params.recurrence ?? "none",
       bucket,
@@ -442,6 +451,8 @@ export async function updateTaskStatusAction(params: {
   baseEffortPoints?: number;
   isInvisibleLabor?: boolean;
   urgency?: TaskUrgency;
+  priority?: TaskPriority;
+  dueDate?: string | null;
   timeOfDay?: TimeOfDaySlot;
   recurrence?: TaskRecurrence;
   bucket?: TaskBucket;
@@ -478,6 +489,8 @@ export async function updateTaskStatusAction(params: {
       ? { isInvisibleLabor: params.isInvisibleLabor }
       : {}),
     ...(params.urgency !== undefined ? { urgency: params.urgency } : {}),
+    ...(params.priority !== undefined ? { priority: params.priority } : {}),
+    ...(params.dueDate !== undefined ? { dueDate: params.dueDate } : {}),
     ...(params.timeOfDay !== undefined ? { timeOfDay: params.timeOfDay } : {}),
     ...(params.recurrence !== undefined ? { recurrence: params.recurrence } : {}),
     ...(params.bucket !== undefined ? { bucket: params.bucket } : {}),

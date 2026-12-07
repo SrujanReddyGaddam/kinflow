@@ -7,6 +7,7 @@ import {
 import {
   TASK_BUCKETS,
   TASK_CATEGORIES,
+  TASK_PRIORITIES,
   TASK_RECURRENCES,
   TASK_STATUSES,
   TASK_URGENCIES,
@@ -20,6 +21,8 @@ const PatchTaskSchema = z.object({
   baseEffortPoints: z.number().int().min(5).max(50).optional(),
   isInvisibleLabor: z.boolean().optional(),
   urgency: z.enum(TASK_URGENCIES).optional(),
+  priority: z.enum(TASK_PRIORITIES).optional(),
+  dueDate: z.string().nullable().optional(),
   timeOfDay: z.enum(TIME_OF_DAY_SLOTS).optional(),
   recurrence: z.enum(TASK_RECURRENCES).optional(),
   bucket: z.enum(TASK_BUCKETS).optional(),

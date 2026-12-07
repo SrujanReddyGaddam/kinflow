@@ -1,17 +1,49 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Mic, MicOff, Plus, Sparkles, SlidersHorizontal, Eye } from "lucide-react";
-import { CATEGORY_META, TaskBucket, TaskDTO } from "@/lib/types";
+import {
+  Mic,
+  MicOff,
+  Plus,
+  Sparkles,
+  SlidersHorizontal,
+  Eye,
+  Calendar,
+  Repeat,
+  Flag,
+} from "lucide-react";
+import {
+  CATEGORY_META,
+  getTodayDateString,
+  TaskBucket,
+  TaskDTO,
+  TaskPriority,
+  TaskRecurrence,
+  TimeOfDaySlot,
+} from "@/lib/types";
+
+export interface DirectQuickAddOptions {
+  title: string;
+  recurrence: TaskRecurrence;
+  priority: TaskPriority;
+  dueDate: string | null;
+  timeOfDay: TimeOfDaySlot;
+}
 
 interface UnifiedQuickAddProps {
   placeholder: string;
   defaultBucket: TaskBucket;
-  onDirectAdd: (title: string) => Promise<void>;
+  onDirectAdd: (opts: DirectQuickAddOptions) => Promise<void>;
   onSmartSplit: (
     text: string
   ) => Promise<{ parsedTasks: TaskDTO[]; usedAI: boolean } | null>;
   onOpenDetails: () => void;
+}
+
+function offsetDateStr(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return getTodayDateString(d);
 }
 
 export function UnifiedQuickAdd({
@@ -23,6 +55,10 @@ export function UnifiedQuickAdd({
 }: UnifiedQuickAddProps) {
   const [text, setText] = useState("");
   const [smartMode, setSmartMode] = useState(false);
+  const [recurrence, setRecurrence] = useState<TaskRecurrence>("none");
+  const [priority, setPriority] = useState<TaskPriority>("normal");
+  const [dueDate, setDueDate] = useState<string>("");
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDaySlot>("morning");
   const [submitting, setSubmitting] = useState(false);
   const [listening, setListening] = useState(false);
   const [parsedResult, setParsedResult] = useState<TaskDTO[] | null>(null);
@@ -43,8 +79,16 @@ export function UnifiedQuickAdd({
           setTimeout(() => setParsedResult(null), 5000);
         }
       } else {
-        await onDirectAdd(trimmed);
+        await onDirectAdd({
+          title: trimmed,
+          recurrence,
+          priority,
+          dueDate: recurrence === "daily" ? null : dueDate || null,
+          timeOfDay: recurrence === "daily" ? timeOfDay : "anytime",
+        });
         setText("");
+        setDueDate("");
+        setPriority("normal");
       }
     } finally {
       setSubmitting(false);
@@ -108,8 +152,10 @@ export function UnifiedQuickAdd({
     <div className="space-y-2">
       <form
         onSubmit={handleSubmit}
-        className={`rounded-3xl border bg-white p-2 shadow-[0_4px_18px_rgba(41,37,36,0.04)] transition ${
-          smartMode ? "border-[#557761] ring-2 ring-[#557761]/15" : "border-[#E5DDD0]"
+        className={`rounded-3xl border bg-white p-2.5 shadow-[0_4px_18px_rgba(41,37,36,0.04)] transition ${
+          smartMode
+            ? "border-[#557761] ring-2 ring-[#557761]/15"
+            : "border-[#E5DDD0]"
         }`}
       >
         <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
@@ -125,7 +171,7 @@ export function UnifiedQuickAdd({
               onChange={(e) => setText(e.target.value)}
               placeholder={
                 smartMode
-                  ? "Dump a messy thought… e.g. 'Almost out of diapers, wash bottles, research stair gate'"
+                  ? "Dump a messy thought… e.g. 'Return Amazon item tomorrow, pay water bill, clean bathroom'"
                   : placeholder
               }
               className="w-full bg-transparent py-2 text-sm text-[#292524] placeholder:text-[#9A9188] focus:outline-none"
@@ -137,7 +183,7 @@ export function UnifiedQuickAdd({
               <button
                 type="button"
                 onClick={() => setSmartMode((v) => !v)}
-                title="Switch between simple direct add and AI multi-task brain dump"
+                title="Toggle between direct add and AI multi-task split"
                 className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-[11px] font-semibold transition cursor-pointer ${
                   smartMode
                     ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
@@ -159,13 +205,17 @@ export function UnifiedQuickAdd({
                   : "bg-[#F5F0E8] text-[#57534E] hover:bg-[#EAE2D6]"
               }`}
             >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              {listening ? (
+                <MicOff className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
             </button>
 
             <button
               type="button"
               onClick={onOpenDetails}
-              title="Open full task form (time of day, repeats, category)"
+              title="Open full task form"
               className="inline-flex h-9 items-center gap-1 rounded-2xl border border-[#E8E0D4] bg-[#FAF7F2] px-3 text-xs font-medium text-[#57534E] hover:bg-[#EFE8DC] cursor-pointer"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -181,6 +231,110 @@ export function UnifiedQuickAdd({
             </button>
           </div>
         </div>
+
+        {/* Inline Quick Options Strip (One-Time vs Daily + Priority + Deadline/Time-of-Day!) */}
+        {!smartMode && defaultBucket === "routine" && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[#F2ECE2] px-2 pt-2 text-[11px]">
+            {/* One-Time vs Daily Duty */}
+            <div className="inline-flex items-center rounded-xl bg-[#F5F0E8] p-0.5">
+              <button
+                type="button"
+                onClick={() => setRecurrence("none")}
+                className={`rounded-lg px-2.5 py-1 font-semibold transition cursor-pointer ${
+                  recurrence === "none"
+                    ? "bg-white text-[#292524] shadow-2xs"
+                    : "text-[#78716C]"
+                }`}
+              >
+                One-Time
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecurrence("daily")}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition cursor-pointer ${
+                  recurrence === "daily"
+                    ? "bg-white text-[#2F5D44] shadow-2xs"
+                    : "text-[#78716C]"
+                }`}
+              >
+                <Repeat className="h-3 w-3" />
+                Daily Duty
+              </button>
+            </div>
+
+            {/* Priority Picker */}
+            <label className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D4] bg-[#FAF7F2] px-2.5 py-1 text-[#57534E]">
+              <Flag className="h-3 w-3 text-[#C47457]" />
+              <select
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                aria-label="Task priority"
+                className="bg-transparent text-[11px] font-semibold text-[#292524] focus:outline-none cursor-pointer"
+              >
+                <option value="critical">Critical (Financial / Return)</option>
+                <option value="high">High Priority</option>
+                <option value="normal">Normal Priority</option>
+                <option value="low">Low Priority</option>
+              </select>
+            </label>
+
+            {/* Deadline (for One-Time) OR Time-of-Day (for Daily Duty) */}
+            {recurrence === "daily" ? (
+              <div className="inline-flex items-center gap-1">
+                {(
+                  [
+                    { id: "morning", label: "☀️ Morning" },
+                    { id: "midday", label: "🌤️ Midday" },
+                    { id: "evening", label: "🌙 Evening" },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setTimeOfDay(s.id)}
+                    className={`rounded-xl border px-2 py-1 font-medium transition cursor-pointer ${
+                      timeOfDay === s.id
+                        ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                        : "border-[#E8E0D4] bg-white text-[#6B635B]"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="inline-flex flex-wrap items-center gap-1">
+                <Calendar className="h-3 w-3 text-[#58678C]" />
+                {[
+                  { label: "Today", val: offsetDateStr(0) },
+                  { label: "Tomorrow", val: offsetDateStr(1) },
+                ].map((d) => (
+                  <button
+                    key={d.label}
+                    type="button"
+                    onClick={() =>
+                      setDueDate((curr) => (curr === d.val ? "" : d.val))
+                    }
+                    className={`rounded-lg border px-2 py-0.5 font-medium transition cursor-pointer ${
+                      dueDate === d.val
+                        ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                        : "border-[#E8E0D4] bg-white text-[#6B635B]"
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  aria-label="Deadline date"
+                  className="rounded-lg border border-[#E8E0D4] bg-white px-2 py-0.5 text-[11px] text-[#292524] focus:border-[#557761] focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+        )}
       </form>
 
       {parsedResult && parsedResult.length > 0 && (

@@ -18,6 +18,7 @@ import {
   TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskPriority,
   TaskRecurrence,
   TaskStatus,
   TaskUrgency,
@@ -109,6 +110,8 @@ function mapTask(row: {
   estimatedMinutes: number;
   isInvisibleLabor: boolean;
   urgency: string;
+  priority: string;
+  dueDate: string | null;
   timeOfDay: string;
   recurrence: string;
   bucket: string;
@@ -130,6 +133,8 @@ function mapTask(row: {
     estimatedMinutes: row.estimatedMinutes,
     isInvisibleLabor: row.isInvisibleLabor,
     urgency: row.urgency as TaskUrgency,
+    priority: (row.priority as TaskPriority) || "normal",
+    dueDate: row.dueDate ?? null,
     timeOfDay: (row.timeOfDay as TimeOfDaySlot) || "anytime",
     recurrence: (row.recurrence as TaskRecurrence) || "none",
     bucket: (row.bucket as TaskBucket) || "routine",
@@ -308,6 +313,8 @@ export class PrismaKinFlowRepository implements KinFlowRepository {
             estimatedMinutes: Math.max(5, input.estimatedMinutes),
             isInvisibleLabor: input.isInvisibleLabor,
             urgency: input.urgency,
+            priority: input.priority ?? "normal",
+            dueDate: input.dueDate ?? null,
             timeOfDay: input.timeOfDay ?? "anytime",
             recurrence: input.recurrence ?? "none",
             bucket: input.bucket ?? "routine",
@@ -339,6 +346,8 @@ export class PrismaKinFlowRepository implements KinFlowRepository {
           ? { isInvisibleLabor: patch.isInvisibleLabor }
           : {}),
         ...(patch.urgency !== undefined ? { urgency: patch.urgency } : {}),
+        ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+        ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
         ...(patch.timeOfDay !== undefined ? { timeOfDay: patch.timeOfDay } : {}),
         ...(patch.recurrence !== undefined ? { recurrence: patch.recurrence } : {}),
         ...(patch.bucket !== undefined ? { bucket: patch.bucket } : {}),

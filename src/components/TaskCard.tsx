@@ -11,11 +11,16 @@ import {
   Pencil,
   Repeat,
   ArrowRightLeft,
+  Calendar,
+  Flag,
 } from "lucide-react";
-import { CATEGORY_META, MemberDTO, TaskDTO } from "@/lib/types";
+import { CATEGORY_META, MemberDTO, PRIORITY_META, TaskDTO } from "@/lib/types";
+import { getDaysUntilDueDate, isFinancialOrTimeSensitive } from "@/lib/ai-balancer";
 
 interface TaskCardProps {
   task: TaskDTO;
+  assignee?: MemberDTO | null;
+  showAssigneeBadge?: boolean;
   partner?: MemberDTO | null;
   isBusy?: boolean;
   onComplete: (taskId: string) => void;
@@ -24,8 +29,50 @@ interface TaskCardProps {
   onEdit: (task: TaskDTO) => void;
 }
 
+function formatDueBadge(dueDate: string | null): {
+  label: string;
+  className: string;
+} | null {
+  const days = getDaysUntilDueDate(dueDate);
+  if (days === null || !dueDate) return null;
+  if (days < 0) {
+    return {
+      label: `Overdue (${Math.abs(days)}d)`,
+      className: "bg-[#FBE4DC] text-[#9A3A21] border-[#E4B3A0]",
+    };
+  }
+  if (days === 0) {
+    return {
+      label: "Due today",
+      className: "bg-[#FBE4DC] text-[#9A3A21] border-[#E4B3A0]",
+    };
+  }
+  if (days === 1) {
+    return {
+      label: "Due tomorrow",
+      className: "bg-[#FBF0DC] text-[#8A5A1A] border-[#E8D0A3]",
+    };
+  }
+  if (days <= 3) {
+    return {
+      label: `Due in ${days}d`,
+      className: "bg-[#FBF0DC] text-[#8A5A1A] border-[#E8D0A3]",
+    };
+  }
+  const formatted = new Date(`${dueDate}T12:00:00`).toLocaleDateString(
+    undefined,
+    { month: "short", day: "numeric" }
+  );
+  return {
+    label: `Due ${formatted}`,
+    className: "bg-[#EEF1F7] text-[#41517A] border-[#D0D7EA]",
+  };
+}
+
 export function TaskCard({
   task,
+  assignee,
+  showAssigneeBadge = false,
   partner,
   isBusy,
   onComplete,
@@ -34,6 +81,9 @@ export function TaskCard({
   onEdit,
 }: TaskCardProps) {
   const cat = CATEGORY_META[task.category];
+  const priorityMeta = PRIORITY_META[task.priority] ?? PRIORITY_META.normal;
+  const dueBadge = formatDueBadge(task.dueDate);
+  const financialHint = isFinancialOrTimeSensitive(task.title);
 
   return (
     <motion.article
@@ -42,12 +92,46 @@ export function TaskCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.18 }}
-      className="group relative rounded-3xl border border-[#E8E0D4] bg-white p-4 shadow-[0_3px_14px_rgba(41,37,36,0.03)] transition hover:border-[#D7CCBC] hover:shadow-[0_6px_20px_rgba(41,37,36,0.06)]"
+      className={`group relative rounded-3xl border bg-white p-4 shadow-[0_3px_14px_rgba(41,37,36,0.03)] transition hover:shadow-[0_6px_20px_rgba(41,37,36,0.06)] ${
+        task.priority === "critical" || (dueBadge && getDaysUntilDueDate(task.dueDate)! <= 1)
+          ? "border-[#E8C9BA] hover:border-[#D9AE99]"
+          : "border-[#E8E0D4] hover:border-[#D7CCBC]"
+      }`}
     >
       <div className="flex flex-col gap-2.5">
         {/* Top meta pills + subtle Edit button */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
+            {showAssigneeBadge && assignee && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#292524] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: assignee.avatarColor }}
+                />
+                {assignee.name}
+              </span>
+            )}
+
+            {(task.priority === "critical" || task.priority === "high") && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${priorityMeta.badgeClass}`}
+              >
+                <Flag className="h-2.5 w-2.5" />
+                {task.priority === "critical" && financialHint
+                  ? "Critical · Financial"
+                  : priorityMeta.shortLabel}
+              </span>
+            )}
+
+            {dueBadge && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${dueBadge.className}`}
+              >
+                <Calendar className="h-2.5 w-2.5" />
+                {dueBadge.label}
+              </span>
+            )}
+
             <span
               className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cat.badgeClass}`}
             >
@@ -63,12 +147,6 @@ export function TaskCard({
               <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF3EF] px-2 py-0.5 text-[11px] font-medium text-[#42664F] capitalize">
                 <Repeat className="h-2.5 w-2.5" />
                 {task.recurrence}
-              </span>
-            )}
-
-            {task.urgency === "now" && (
-              <span className="inline-flex items-center rounded-full bg-[#F7E8E1] px-2 py-0.5 text-[11px] font-semibold text-[#A35235]">
-                Priority
               </span>
             )}
 

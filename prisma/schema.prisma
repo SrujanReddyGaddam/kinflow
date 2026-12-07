@@ -68,6 +68,8 @@ model Task {
   estimatedMinutes     Int       @map("estimated_minutes")
   isInvisibleLabor     Boolean   @default(false) @map("is_invisible_labor")
   urgency              String    @default("today") // now | today | flexible
+  priority             String    @default("normal") // critical | high | normal | low
+  dueDate              String?   @map("due_date") // YYYY-MM-DD optional deadline
   timeOfDay            String    @default("anytime") @map("time_of_day") // morning | midday | evening | anytime
   recurrence           String    @default("none") // none | daily | weekly | monthly
   bucket               String    @default("routine") // routine | supplies_research

@@ -49,6 +49,8 @@ function makeTask(overrides: Partial<TaskDTO> & { id: string; title: string }): 
     estimatedMinutes: 20,
     isInvisibleLabor: false,
     urgency: "today",
+    priority: "normal",
+    dueDate: null,
     timeOfDay: "anytime",
     recurrence: "none",
     bucket: "routine",
@@ -481,5 +483,46 @@ describe("KinFlow AI Load-Balancing Engine", () => {
     expect(nudges["maya"]?.targetMemberId).toBe("dad");
     expect(nudges["maya"]?.targetUsesApp).toBe(false);
     expect(nudges["alex"]?.targetMemberId).toBe("dad");
+  });
+
+  it("prioritizes one-time financial/return deadlines ahead of routine chores like cleaning the bathroom", () => {
+    const bathroom = makeTask({
+      id: "clean-bath",
+      title: "Clean guest bathroom",
+      category: "cleaning",
+      estimatedMinutes: 25,
+      priority: "low",
+      urgency: "flexible",
+      dueDate: null,
+    });
+
+    const amazonReturn = makeTask({
+      id: "amazon-return",
+      title: "Return baby carrier to Amazon before refund window closes",
+      category: "errands",
+      estimatedMinutes: 20,
+      priority: "critical",
+      urgency: "today",
+      dueDate: "2026-12-06", // tomorrow relative to BASE_NOW (2026-12-05)
+    });
+
+    // Only 25 minutes available total for Maya (Alex has 0) -> only ONE task can fit!
+    const balanced = rebalanceHouseholdTasks({
+      members: [maya, alex],
+      checkInsByMember: {
+        maya: makeCheckIn("maya", { energyLevel: 70, availableMinutes: 25 }),
+        alex: makeCheckIn("alex", { energyLevel: 70, availableMinutes: 0 }),
+      },
+      tasks: [bathroom, amazonReturn],
+      now: BASE_NOW,
+    });
+
+    const returnAssign = balanced.assignments.find((a) => a.taskId === "amazon-return");
+    const bathAssign = balanced.assignments.find((a) => a.taskId === "clean-bath");
+
+    expect(returnAssign?.status).toBe("suggested");
+    expect(returnAssign?.assignedToMemberId).toBe("maya");
+    expect(bathAssign?.status).toBe("deferred");
+    expect(bathAssign?.assignedToMemberId).toBeNull();
   });
 });

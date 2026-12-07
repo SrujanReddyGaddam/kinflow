@@ -20,6 +20,9 @@ export type MoodState = (typeof MOOD_STATES)[number];
 export const TASK_URGENCIES = ["now", "today", "flexible"] as const;
 export type TaskUrgency = (typeof TASK_URGENCIES)[number];
 
+export const TASK_PRIORITIES = ["critical", "high", "normal", "low"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
 export const TIME_OF_DAY_SLOTS = [
   "morning",
   "midday",
@@ -83,6 +86,8 @@ export interface TaskDTO {
   estimatedMinutes: number;
   isInvisibleLabor: boolean;
   urgency: TaskUrgency;
+  priority: TaskPriority;
+  dueDate: string | null; // YYYY-MM-DD
   timeOfDay: TimeOfDaySlot;
   recurrence: TaskRecurrence;
   bucket: TaskBucket;
@@ -202,6 +207,40 @@ export const MOOD_META: Record<
     emoji: "🫧",
     tone: "bg-[#F1E8EC] text-[#7A4458] border-[#DFC9D2]",
     description: "Protection mode — keeping load minimal",
+  },
+};
+
+export const PRIORITY_META: Record<
+  TaskPriority,
+  { label: string; shortLabel: string; hint: string; badgeClass: string; weight: number }
+> = {
+  critical: {
+    label: "Critical (Financial / Return / Urgent)",
+    shortLabel: "Critical",
+    hint: "Returns, bills, taxes, medical, strict deadlines",
+    badgeClass: "bg-[#F9E6DE] text-[#9A3F25] border-[#E7BFA9]",
+    weight: 4,
+  },
+  high: {
+    label: "High Priority",
+    shortLabel: "High",
+    hint: "Time-sensitive or high-impact one-time task",
+    badgeClass: "bg-[#FBF0DC] text-[#8A5A1A] border-[#E8D0A3]",
+    weight: 3,
+  },
+  normal: {
+    label: "Normal",
+    shortLabel: "Normal",
+    hint: "Regular household task",
+    badgeClass: "bg-[#F2EFE9] text-[#57534E] border-[#DFD8CC]",
+    weight: 2,
+  },
+  low: {
+    label: "Low / Whenever",
+    shortLabel: "Low",
+    hint: "Nice-to-have when bandwidth is open",
+    badgeClass: "bg-[#EEF1F5] text-[#5B677A] border-[#D5DCE6]",
+    weight: 1,
   },
 };
 

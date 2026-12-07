@@ -8,6 +8,7 @@ import {
   TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskPriority,
   TaskRecurrence,
   TaskStatus,
   TaskUrgency,
@@ -53,6 +54,8 @@ export interface CreateTaskInput {
   estimatedMinutes: number;
   isInvisibleLabor: boolean;
   urgency: TaskUrgency;
+  priority?: TaskPriority;
+  dueDate?: string | null;
   timeOfDay?: TimeOfDaySlot;
   recurrence?: TaskRecurrence;
   bucket?: TaskBucket;
@@ -70,6 +73,8 @@ export interface UpdateTaskInput {
   estimatedMinutes?: number;
   isInvisibleLabor?: boolean;
   urgency?: TaskUrgency;
+  priority?: TaskPriority;
+  dueDate?: string | null;
   timeOfDay?: TimeOfDaySlot;
   recurrence?: TaskRecurrence;
   bucket?: TaskBucket;

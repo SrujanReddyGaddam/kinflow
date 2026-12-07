@@ -17,6 +17,7 @@ import {
   TaskBucket,
   TaskCategory,
   TaskDTO,
+  TaskPriority,
   TaskRecurrence,
   TaskStatus,
   TaskUrgency,
@@ -61,6 +62,8 @@ interface TaskRow {
   estimated_minutes: number;
   is_invisible_labor: boolean;
   urgency: string;
+  priority?: string;
+  due_date?: string | null;
   time_of_day?: string;
   recurrence?: string;
   bucket?: string;
@@ -150,6 +153,8 @@ function mapTask(row: TaskRow): TaskDTO {
     estimatedMinutes: row.estimated_minutes,
     isInvisibleLabor: Boolean(row.is_invisible_labor),
     urgency: row.urgency as TaskUrgency,
+    priority: (row.priority as TaskPriority) || "normal",
+    dueDate: row.due_date ?? null,
     timeOfDay: (row.time_of_day as TimeOfDaySlot) || "anytime",
     recurrence: (row.recurrence as TaskRecurrence) || "none",
     bucket: (row.bucket as TaskBucket) || "routine",
@@ -380,6 +385,8 @@ export class SupabaseKinFlowRepository implements KinFlowRepository {
         estimated_minutes: Math.max(5, input.estimatedMinutes),
         is_invisible_labor: input.isInvisibleLabor,
         urgency: input.urgency,
+        priority: input.priority ?? "normal",
+        due_date: input.dueDate ?? null,
         time_of_day: input.timeOfDay ?? "anytime",
         recurrence: input.recurrence ?? "none",
         bucket: input.bucket ?? "routine",
@@ -404,6 +411,8 @@ export class SupabaseKinFlowRepository implements KinFlowRepository {
     if (patch.isInvisibleLabor !== undefined)
       body.is_invisible_labor = patch.isInvisibleLabor;
     if (patch.urgency !== undefined) body.urgency = patch.urgency;
+    if (patch.priority !== undefined) body.priority = patch.priority;
+    if (patch.dueDate !== undefined) body.due_date = patch.dueDate;
     if (patch.timeOfDay !== undefined) body.time_of_day = patch.timeOfDay;
     if (patch.recurrence !== undefined) body.recurrence = patch.recurrence;
     if (patch.bucket !== undefined) body.bucket = patch.bucket;

@@ -37,12 +37,17 @@ import {
   TIME_OF_DAY_SLOTS,
   TimeOfDaySlot,
 } from "@/lib/types";
+import {
+  computeTaskImportanceScore,
+  getCurrentTimeOfDaySlot,
+  isFinancialOrTimeSensitive,
+} from "@/lib/ai-balancer";
 import { DailyCheckInCard } from "./DailyCheckInCard";
 import { TaskCard } from "./TaskCard";
 import { GratitudeNudgeCard } from "./GratitudeNudgeCard";
 import { HouseholdFlowSection } from "./HouseholdFlowSection";
 import { ParentsCareSection } from "./ParentsCareSection";
-import { UnifiedQuickAdd } from "./UnifiedQuickAdd";
+import { DirectQuickAddOptions, UnifiedQuickAdd } from "./UnifiedQuickAdd";
 import { CoOpSprintModal } from "./CoOpSprintModal";
 import { PreferencesModal } from "./PreferencesModal";
 import { OnboardingFlow } from "./OnboardingFlow";
@@ -78,6 +83,7 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       ""
   );
   const [activeTab, setActiveTab] = useState<ActiveTab>("today");
+  const [todayScope, setTodayScope] = useState<"mine" | "both">("mine");
   // Collapsed by default so tasks are immediately above the fold!
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [showSprintModal, setShowSprintModal] = useState(false);
@@ -145,25 +151,44 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
     ? dashboard.gratitudeNudges[activeMember.id]
     : null;
 
-  // Today's Routine tasks assigned to activeMember
-  const myTodayTasks = dashboard.tasks.filter(
+  // Today's active tasks (either just activeMember or both active app users)
+  const visibleTodayTasks = dashboard.tasks.filter(
     (t) =>
       t.bucket !== "supplies_research" &&
-      t.assignedToMemberId === activeMember.id &&
-      (t.status === "suggested" || t.status === "in_progress")
+      (t.status === "suggested" || t.status === "in_progress") &&
+      (todayScope === "both"
+        ? t.assignedToMemberId !== null
+        : t.assignedToMemberId === activeMember.id)
   );
+
+  // Separate Daily Duties (shown by Time of Day, current window first!)
+  // from One-Time Tasks (sorted by Priority + Financial/Return importance + Deadline!)
+  const dailyDutiesToday = visibleTodayTasks.filter(
+    (t) => t.recurrence === "daily"
+  );
+  const oneTimeTasksToday = visibleTodayTasks
+    .filter((t) => t.recurrence !== "daily")
+    .sort((a, b) => computeTaskImportanceScore(b) - computeTaskImportanceScore(a));
+
+  const currentSlot = getCurrentTimeOfDaySlot();
+  const orderedSlots: TimeOfDaySlot[] = [
+    currentSlot,
+    ...TIME_OF_DAY_SLOTS.filter((s) => s !== currentSlot),
+  ];
 
   // Unassigned or paused routine tasks
-  const poolRoutineTasks = dashboard.tasks.filter(
-    (t) =>
-      t.bucket !== "supplies_research" &&
-      (t.status === "deferred" || t.status === "unassigned")
-  );
+  const poolRoutineTasks = dashboard.tasks
+    .filter(
+      (t) =>
+        t.bucket !== "supplies_research" &&
+        (t.status === "deferred" || t.status === "unassigned")
+    )
+    .sort((a, b) => computeTaskImportanceScore(b) - computeTaskImportanceScore(a));
 
   // Supplies, Costco, & Baby Research bucket (active items)
-  const suppliesResearchTasks = dashboard.tasks.filter(
-    (t) => t.bucket === "supplies_research" && t.status !== "completed"
-  );
+  const suppliesResearchTasks = dashboard.tasks
+    .filter((t) => t.bucket === "supplies_research" && t.status !== "completed")
+    .sort((a, b) => computeTaskImportanceScore(b) - computeTaskImportanceScore(a));
 
   // All completed tasks (sorted newest first)
   const completedTasks = dashboard.tasks
@@ -174,12 +199,15 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       return tb - ta;
     });
 
-  // Group myTodayTasks by Time of Day slot
-  const groupedBySlot = TIME_OF_DAY_SLOTS.map((slot) => ({
-    slot,
-    meta: TIME_OF_DAY_META[slot],
-    items: myTodayTasks.filter((t) => (t.timeOfDay || "anytime") === slot),
-  })).filter((g) => g.items.length > 0);
+  // Group Daily Duties by Time of Day with current window first
+  const groupedDailyBySlot = orderedSlots
+    .map((slot) => ({
+      slot,
+      isNow: slot === currentSlot,
+      meta: TIME_OF_DAY_META[slot],
+      items: dailyDutiesToday.filter((t) => (t.timeOfDay || "anytime") === slot),
+    }))
+    .filter((g) => g.items.length > 0);
 
   const pulseTone = {
     in_flow: "bg-[#E6EFE9] text-[#2F5D44] border-[#CBE0D2]",
@@ -330,22 +358,39 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
   };
 
   const handleQuickAddDirect = async (
-    title: string,
+    opts: DirectQuickAddOptions,
     bucket: TaskBucket = "routine"
   ) => {
+    const financial = isFinancialOrTimeSensitive(opts.title);
+    const effectivePriority =
+      opts.priority === "normal" && financial ? "critical" : opts.priority;
+
     const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         householdId: dashboard.household.id,
-        title,
-        category: bucket === "supplies_research" ? "errands" : "kitchen",
+        title: opts.title,
+        category:
+          bucket === "supplies_research"
+            ? "errands"
+            : financial
+              ? "admin_mental_load"
+              : "kitchen",
         estimatedMinutes: 15,
-        urgency: bucket === "supplies_research" ? "flexible" : "today",
-        timeOfDay: "anytime",
-        recurrence: "none",
+        urgency:
+          effectivePriority === "critical" || Boolean(opts.dueDate)
+            ? "now"
+            : bucket === "supplies_research"
+              ? "flexible"
+              : "today",
+        priority: effectivePriority,
+        dueDate: opts.dueDate,
+        timeOfDay: opts.timeOfDay,
+        recurrence: opts.recurrence,
         bucket,
-        isInvisibleLabor: bucket === "supplies_research",
+        isInvisibleLabor: bucket === "supplies_research" || financial,
+        // Let KinFlow auto-balance daily duties & financial tasks if unassigned, or keep in Supplies
         assignedToMemberId:
           bucket === "supplies_research" ? null : activeMember.id,
       }),
@@ -355,8 +400,12 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
       setDashboard(data.dashboard);
       flashToast(
         bucket === "supplies_research"
-          ? `Saved "${title}" to Supplies & Research`
-          : `Added "${title}" to your Today`
+          ? `Saved "${opts.title}" to Supplies & Research`
+          : opts.recurrence === "daily"
+            ? `Added Daily ${opts.timeOfDay} duty "${opts.title}" ✨`
+            : financial
+              ? `Added "${opts.title}" as High/Financial priority ✨`
+              : `Added "${opts.title}" to Today`
       );
     }
   };
@@ -710,7 +759,7 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
             {
               id: "today" as ActiveTab,
               label: "Today",
-              count: myTodayTasks.length,
+              count: visibleTodayTasks.length,
               icon: CalendarClock,
             },
             {
@@ -766,14 +815,14 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
           })}
         </nav>
 
-        {/* ================= TAB 1: TODAY (Time-of-Day Rhythm) ================= */}
+        {/* ================= TAB 1: TODAY (One-Time Priorities + Time-of-Day Daily Duties) ================= */}
         {activeTab === "today" && (
-          <section className="space-y-5">
-            {/* Unified Quick-Add Bar (Instant Enter = simple add; toggle AI Split for brain dumps) */}
+          <section className="space-y-6">
+            {/* Unified Quick-Add Bar with One-Time vs Daily Duty + Priority + Deadline */}
             <UnifiedQuickAdd
-              placeholder={`Add a quick task for ${activeMember.name}… (press Enter, no AI needed)`}
+              placeholder="Add a one-time task (bill, return, errand) or daily duty… (Enter)"
               defaultBucket="routine"
-              onDirectAdd={(title) => handleQuickAddDirect(title, "routine")}
+              onDirectAdd={(opts) => handleQuickAddDirect(opts, "routine")}
               onSmartSplit={handleSmartSplit}
               onOpenDetails={() =>
                 setTaskEditorState({
@@ -784,15 +833,46 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
               }
             />
 
-            {/* Header Row */}
+            {/* Header Row + My View / Both of Us Scope Switch */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h1 className="text-lg font-semibold text-[#292524]">
-                  {activeMember.name}&apos;s Day
-                </h1>
-                <p className="text-xs text-[#78716C]">
-                  Organized by time of day — daily routines auto-reset each morning.
-                </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <div>
+                  <h1 className="text-lg font-semibold text-[#292524]">
+                    {todayScope === "both"
+                      ? "Today Together (Srujan & Sumarika)"
+                      : `${activeMember.name}'s Day`}
+                  </h1>
+                  <p className="text-xs text-[#78716C]">
+                    One-time deadlines &amp; financial items rank first · Daily duties follow the time of day.
+                  </p>
+                </div>
+
+                {appMembers.length > 1 && (
+                  <div className="inline-flex rounded-xl border border-[#E5DDD0] bg-[#F3EDE4] p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setTodayScope("mine")}
+                      className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                        todayScope === "mine"
+                          ? "bg-white text-[#292524] shadow-2xs"
+                          : "text-[#6B635B]"
+                      }`}
+                    >
+                      Mine
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTodayScope("both")}
+                      className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                        todayScope === "both"
+                          ? "bg-white text-[#292524] shadow-2xs"
+                          : "text-[#6B635B]"
+                      }`}
+                    >
+                      Both of Us
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -816,13 +896,12 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${isRebalancing ? "animate-spin" : ""}`}
                   />
-                  Rebalance
+                  Auto-Assign
                 </button>
               </div>
             </div>
 
-            {/* Time-of-Day Grouped Tasks */}
-            {groupedBySlot.length === 0 ? (
+            {visibleTodayTasks.length === 0 ? (
               <div className="rounded-3xl border border-dashed border-[#DDD3C5] bg-white/80 p-8 text-center">
                 <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E6EFE9] text-[#35634A]">
                   <Coffee className="h-6 w-6" />
@@ -831,49 +910,127 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
                   All clear for now, {activeMember.name}
                 </h2>
                 <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[#78716C]">
-                  Your current time window is clear. Add a quick task above, step
-                  in to relieve Mom or Dad in Family &amp; Parents, or enjoy the rest.
+                  Your current time window is clear. Add a one-time task or daily duty above, or step in to relieve Mom &amp; Dad.
                 </p>
               </div>
             ) : (
-              <div className="space-y-6">
-                {groupedBySlot.map(({ slot, meta, items }) => (
-                  <div key={slot} className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#ECE4D8] pb-1.5">
+              <div className="space-y-7">
+                {/* SECTION A: ONE-TIME PRIORITIES & DEADLINES (Returns, Bills, Financial rank first!) */}
+                {oneTimeTasksToday.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-[#EAD9CE] pb-1.5">
                       <div className="flex items-center gap-2">
-                        <span className="text-base">{meta.emoji}</span>
+                        <span className="text-base">📌</span>
                         <h2 className="text-sm font-semibold text-[#292524]">
-                          {meta.label}
+                          One-Time Priorities &amp; Deadlines
                         </h2>
-                        <span className="text-xs text-[#8C837A]">
-                          {meta.window}
+                        <span className="hidden sm:inline text-xs text-[#8C837A]">
+                          Ranked by financial/return urgency, deadline &amp; time
                         </span>
                       </div>
-                      <span className="text-xs font-medium text-[#78716C]">
-                        {items.length} item{items.length === 1 ? "" : "s"}
+                      <span className="rounded-full bg-[#F7ECE6] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A4E34]">
+                        {oneTimeTasksToday.length} item
+                        {oneTimeTasksToday.length === 1 ? "" : "s"}
                       </span>
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2">
                       <AnimatePresence mode="popLayout">
-                        {items.map((task) => (
-                          <TaskCard
-                            key={task.id}
-                            task={task}
-                            partner={partnerMember}
-                            isBusy={busyTaskId === task.id}
-                            onComplete={(id) => handleCompleteTask(id)}
-                            onMercyPass={handleMercyPass}
-                            onHandToPartner={handleHandToPartner}
-                            onEdit={(t) =>
-                              setTaskEditorState({ mode: "edit", task: t })
-                            }
-                          />
-                        ))}
+                        {oneTimeTasksToday.map((task) => {
+                          const owner = task.assignedToMemberId
+                            ? memberNameMap.get(task.assignedToMemberId) ?? null
+                            : null;
+                          const otherPartner =
+                            appMembers.find((m) => m.id !== owner?.id) ??
+                            partnerMember;
+                          return (
+                            <TaskCard
+                              key={task.id}
+                              task={task}
+                              assignee={owner}
+                              showAssigneeBadge={todayScope === "both"}
+                              partner={otherPartner}
+                              isBusy={busyTaskId === task.id}
+                              onComplete={(id) => handleCompleteTask(id)}
+                              onMercyPass={handleMercyPass}
+                              onHandToPartner={handleHandToPartner}
+                              onEdit={(t) =>
+                                setTaskEditorState({ mode: "edit", task: t })
+                              }
+                            />
+                          );
+                        })}
                       </AnimatePresence>
                     </div>
                   </div>
-                ))}
+                )}
+
+                {/* SECTION B: DAILY DUTIES BY TIME OF DAY (Current time window surfaces first!) */}
+                {groupedDailyBySlot.length > 0 && (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-sm font-semibold uppercase tracking-wide text-[#57534E]">
+                          Daily Duties · Ordered by Time of Day
+                        </h2>
+                      </div>
+                    </div>
+
+                    {groupedDailyBySlot.map(({ slot, isNow, meta, items }) => (
+                      <div key={slot} className="space-y-3">
+                        <div className="flex items-center justify-between border-b border-[#ECE4D8] pb-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-base">{meta.emoji}</span>
+                            <h3 className="text-sm font-semibold text-[#292524]">
+                              {meta.label}
+                            </h3>
+                            <span className="text-xs text-[#8C837A]">
+                              {meta.window}
+                            </span>
+                            {isNow && (
+                              <span className="rounded-full bg-[#E6EFE9] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#2F5D44]">
+                                Current window
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-medium text-[#78716C]">
+                            {items.length} dut{items.length === 1 ? "y" : "ies"}
+                          </span>
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <AnimatePresence mode="popLayout">
+                            {items.map((task) => {
+                              const owner = task.assignedToMemberId
+                                ? memberNameMap.get(task.assignedToMemberId) ??
+                                  null
+                                : null;
+                              const otherPartner =
+                                appMembers.find((m) => m.id !== owner?.id) ??
+                                partnerMember;
+                              return (
+                                <TaskCard
+                                  key={task.id}
+                                  task={task}
+                                  assignee={owner}
+                                  showAssigneeBadge={todayScope === "both"}
+                                  partner={otherPartner}
+                                  isBusy={busyTaskId === task.id}
+                                  onComplete={(id) => handleCompleteTask(id)}
+                                  onMercyPass={handleMercyPass}
+                                  onHandToPartner={handleHandToPartner}
+                                  onEdit={(t) =>
+                                    setTaskEditorState({ mode: "edit", task: t })
+                                  }
+                                />
+                              );
+                            })}
+                          </AnimatePresence>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -999,8 +1156,8 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
             <UnifiedQuickAdd
               placeholder="Add Costco item, Aaryan gear to research, or reminder… (Enter)"
               defaultBucket="supplies_research"
-              onDirectAdd={(title) =>
-                handleQuickAddDirect(title, "supplies_research")
+              onDirectAdd={(opts) =>
+                handleQuickAddDirect(opts, "supplies_research")
               }
               onSmartSplit={handleSmartSplit}
               onOpenDetails={() =>
