@@ -413,6 +413,13 @@ export class SupabaseKinFlowRepository implements KinFlowRepository {
     return mapTask(row);
   }
 
+  async deleteTask(taskId: string): Promise<void> {
+    await this.request<void>(`/tasks?id=eq.${encodeURIComponent(taskId)}`, {
+      method: "DELETE",
+      prefer: "return=minimal",
+    });
+  }
+
   async bulkUpdateTaskAssignments(
     updates: Array<{
       taskId: string;

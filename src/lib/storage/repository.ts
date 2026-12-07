@@ -109,6 +109,7 @@ export interface KinFlowRepository {
   getTaskById(taskId: string): Promise<TaskDTO | null>;
   createTasks(inputs: CreateTaskInput[]): Promise<TaskDTO[]>;
   updateTask(taskId: string, patch: UpdateTaskInput): Promise<TaskDTO>;
+  deleteTask(taskId: string): Promise<void>;
   bulkUpdateTaskAssignments(
     updates: Array<{
       taskId: string;

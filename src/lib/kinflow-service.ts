@@ -17,7 +17,9 @@ import {
   getTodayDateString,
   MoodState,
   SkillPreferences,
+  TaskCategory,
   TaskStatus,
+  TaskUrgency,
 } from "./types";
 
 async function resolveHousehold(householdId?: string | null) {
@@ -294,22 +296,117 @@ export async function createOnboardingHousehold(params: {
   return rebalanceHousehold(created.household.id);
 }
 
+export async function createSimpleTaskAction(params: {
+  householdId?: string | null;
+  title: string;
+  category: TaskCategory;
+  estimatedMinutes: number;
+  baseEffortPoints?: number;
+  isInvisibleLabor: boolean;
+  urgency: TaskUrgency;
+  assignedToMemberId?: string | null; // null/undefined => let KinFlow gently balance it
+}): Promise<DashboardPayload | null> {
+  const repo = getRepository();
+  const household = await resolveHousehold(params.householdId);
+  if (!household) return null;
+
+  const estimatedMinutes = Math.max(5, Math.min(240, Math.round(params.estimatedMinutes)));
+  const baseEffortPoints =
+    params.baseEffortPoints !== undefined
+      ? Math.max(5, Math.min(50, Math.round(params.baseEffortPoints)))
+      : Math.max(5, Math.min(50, Math.round(estimatedMinutes * 0.9)));
+
+  const hasExplicitAssignee = Boolean(params.assignedToMemberId);
+
+  await repo.createTasks([
+    {
+      householdId: household.id,
+      title: params.title.trim(),
+      category: params.category,
+      baseEffortPoints,
+      estimatedMinutes,
+      isInvisibleLabor: params.isInvisibleLabor,
+      urgency: params.urgency,
+      status: hasExplicitAssignee ? "suggested" : "unassigned",
+      assignedToMemberId: params.assignedToMemberId ?? null,
+      aiRationale: hasExplicitAssignee
+        ? "Added directly — no AI needed for this one."
+        : null,
+    },
+  ]);
+
+  if (hasExplicitAssignee) {
+    return getDashboardPayload(household.id);
+  }
+  return rebalanceHousehold(household.id);
+}
+
 export async function updateTaskStatusAction(params: {
   taskId: string;
-  status: TaskStatus;
+  title?: string;
+  category?: TaskCategory;
+  estimatedMinutes?: number;
+  baseEffortPoints?: number;
+  isInvisibleLabor?: boolean;
+  urgency?: TaskUrgency;
+  status?: TaskStatus;
   assignedToMemberId?: string | null;
+  rebalanceIfAuto?: boolean;
 }): Promise<DashboardPayload | null> {
   const repo = getRepository();
   const task = await repo.getTaskById(params.taskId);
   if (!task) return null;
 
+  const nextMinutes =
+    params.estimatedMinutes !== undefined
+      ? Math.max(5, Math.min(240, Math.round(params.estimatedMinutes)))
+      : undefined;
+
+  const nextEffort =
+    params.baseEffortPoints !== undefined
+      ? Math.max(5, Math.min(50, Math.round(params.baseEffortPoints)))
+      : nextMinutes !== undefined
+        ? Math.max(5, Math.min(50, Math.round(nextMinutes * 0.9)))
+        : undefined;
+
+  const switchingToAuto =
+    params.rebalanceIfAuto === true && params.assignedToMemberId === null;
+
   await repo.updateTask(task.id, {
-    status: params.status,
+    ...(params.title !== undefined ? { title: params.title.trim() } : {}),
+    ...(params.category !== undefined ? { category: params.category } : {}),
+    ...(nextMinutes !== undefined ? { estimatedMinutes: nextMinutes } : {}),
+    ...(nextEffort !== undefined ? { baseEffortPoints: nextEffort } : {}),
+    ...(params.isInvisibleLabor !== undefined
+      ? { isInvisibleLabor: params.isInvisibleLabor }
+      : {}),
+    ...(params.urgency !== undefined ? { urgency: params.urgency } : {}),
+    ...(params.status !== undefined
+      ? { status: params.status }
+      : switchingToAuto
+        ? { status: "unassigned" }
+        : params.assignedToMemberId
+          ? { status: "suggested" }
+          : {}),
     ...(params.assignedToMemberId !== undefined
       ? { assignedToMemberId: params.assignedToMemberId }
       : {}),
   });
 
+  if (switchingToAuto) {
+    return rebalanceHousehold(task.householdId);
+  }
+  return getDashboardPayload(task.householdId);
+}
+
+export async function deleteTaskAction(
+  taskId: string
+): Promise<DashboardPayload | null> {
+  const repo = getRepository();
+  const task = await repo.getTaskById(taskId);
+  if (!task) return null;
+
+  await repo.deleteTask(task.id);
   return getDashboardPayload(task.householdId);
 }
 

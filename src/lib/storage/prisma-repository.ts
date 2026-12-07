@@ -346,6 +346,10 @@ export class PrismaKinFlowRepository implements KinFlowRepository {
     return mapTask(row);
   }
 
+  async deleteTask(taskId: string): Promise<void> {
+    await prisma.task.delete({ where: { id: taskId } });
+  }
+
   async bulkUpdateTaskAssignments(
     updates: Array<{
       taskId: string;

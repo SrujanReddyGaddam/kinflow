@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Clock,
   Coffee,
+  Pencil,
   Plus,
   RefreshCw,
   Sliders,
@@ -31,6 +32,7 @@ import { QuickAddBar } from "./QuickAddBar";
 import { CoOpSprintModal } from "./CoOpSprintModal";
 import { PreferencesModal } from "./PreferencesModal";
 import { OnboardingFlow } from "./OnboardingFlow";
+import { TaskEditorModal, TaskEditorSavePayload } from "./TaskEditorModal";
 
 interface KinFlowAppProps {
   initialDashboard: DashboardPayload | null;
@@ -47,6 +49,10 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
   const [checkInOpen, setCheckInOpen] = useState(true);
   const [showSprintModal, setShowSprintModal] = useState(false);
   const [showPrefsModal, setShowPrefsModal] = useState(false);
+  const [taskEditorState, setTaskEditorState] = useState<{
+    mode: "create" | "edit";
+    task: TaskDTO | null;
+  } | null>(null);
   const [showDeferredDrawer, setShowDeferredDrawer] = useState(false);
   const [dismissedNudges, setDismissedNudges] = useState<Record<string, boolean>>({});
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -259,6 +265,56 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
     }
   };
 
+  const handleCreateSimpleTask = async (payload: TaskEditorSavePayload) => {
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        householdId: dashboard.household.id,
+        ...payload,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      flashToast(
+        payload.assignedToMemberId
+          ? `Added "${payload.title}" directly ✨`
+          : `Added "${payload.title}" & balanced across the home 🌿`
+      );
+    }
+  };
+
+  const handleEditTask = async (
+    taskId: string,
+    payload: TaskEditorSavePayload
+  ) => {
+    const res = await fetch(`/api/tasks/${taskId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        rebalanceIfAuto: payload.assignedToMemberId === null,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      flashToast(`Updated "${payload.title}"`);
+    }
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    const res = await fetch(`/api/tasks/${taskId}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (res.ok && data.dashboard) {
+      setDashboard(data.dashboard);
+      flashToast("Task removed cleanly");
+    }
+  };
+
   const handleManualRebalance = async () => {
     setIsRebalancing(true);
     try {
@@ -435,17 +491,28 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
               </p>
             </div>
 
-            <button
-              type="button"
-              disabled={isRebalancing}
-              onClick={handleManualRebalance}
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E5DDD0] bg-white px-3.5 py-2 text-xs font-medium text-[#57534E] transition hover:bg-[#F5F0E8] disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${isRebalancing ? "animate-spin" : ""}`}
-              />
-              Rebalance Flow
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTaskEditorState({ mode: "create", task: null })}
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#557761] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#466451] active:scale-[0.98] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Task
+              </button>
+
+              <button
+                type="button"
+                disabled={isRebalancing}
+                onClick={handleManualRebalance}
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E5DDD0] bg-white px-3.5 py-2 text-xs font-medium text-[#57534E] transition hover:bg-[#F5F0E8] disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isRebalancing ? "animate-spin" : ""}`}
+                />
+                Rebalance Flow
+              </button>
+            </div>
           </div>
 
           {myFocusTasks.length === 0 ? (
@@ -474,6 +541,7 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
                     isBusy={busyTaskId === task.id}
                     onComplete={(id) => handleCompleteTask(id)}
                     onMercyPass={handleMercyPass}
+                    onEdit={(t) => setTaskEditorState({ mode: "edit", task: t })}
                   />
                 ))}
               </AnimatePresence>
@@ -534,15 +602,28 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
                                 </span>
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              disabled={busyTaskId === task.id}
-                              onClick={() => handleClaimDeferredTask(task)}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#D8CEBF] bg-[#FAF7F2] px-2.5 py-1.5 text-[11px] font-semibold text-[#46574C] hover:border-[#557761] hover:bg-[#E6EFE9] cursor-pointer"
-                            >
-                              <Plus className="h-3 w-3" />
-                              Pick up
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTaskEditorState({ mode: "edit", task })
+                                }
+                                title="Edit task"
+                                aria-label={`Edit ${task.title}`}
+                                className="rounded-xl p-1.5 text-[#8C837A] transition hover:bg-[#F3EDE4] hover:text-[#292524] cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyTaskId === task.id}
+                                onClick={() => handleClaimDeferredTask(task)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-[#D8CEBF] bg-[#FAF7F2] px-2.5 py-1.5 text-[11px] font-semibold text-[#46574C] hover:border-[#557761] hover:bg-[#E6EFE9] cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Pick up
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -562,6 +643,7 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
           tasks={dashboard.tasks}
           gratitudePings={dashboard.gratitudePings}
           onSendGratitude={(toId, msg) => handleSendGratitude(toId, msg)}
+          onEditTask={(t) => setTaskEditorState({ mode: "edit", task: t })}
         />
       </main>
 
@@ -602,6 +684,24 @@ export function KinFlowApp({ initialDashboard }: KinFlowAppProps) {
           member={activeMember}
           onSave={handleSaveSkills}
           onClose={() => setShowPrefsModal(false)}
+        />
+      )}
+
+      {taskEditorState && (
+        <TaskEditorModal
+          mode={taskEditorState.mode}
+          task={taskEditorState.task}
+          members={dashboard.members}
+          activeMemberId={activeMember.id}
+          onSave={(payload) =>
+            taskEditorState.mode === "create"
+              ? handleCreateSimpleTask(payload)
+              : handleEditTask(taskEditorState.task!.id, payload)
+          }
+          onDelete={
+            taskEditorState.mode === "edit" ? handleDeleteTask : undefined
+          }
+          onClose={() => setTaskEditorState(null)}
         />
       )}
     </div>

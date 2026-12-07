@@ -8,6 +8,7 @@ import {
   Feather,
   Sparkles,
   HeartHandshake,
+  Pencil,
 } from "lucide-react";
 import { CATEGORY_META, TaskDTO } from "@/lib/types";
 
@@ -16,6 +17,7 @@ interface TaskCardProps {
   isBusy?: boolean;
   onComplete: (taskId: string) => void;
   onMercyPass: (taskId: string) => void;
+  onEdit: (task: TaskDTO) => void;
 }
 
 export function TaskCard({
@@ -23,6 +25,7 @@ export function TaskCard({
   isBusy,
   onComplete,
   onMercyPass,
+  onEdit,
 }: TaskCardProps) {
   const cat = CATEGORY_META[task.category];
 
@@ -36,41 +39,54 @@ export function TaskCard({
       className="group relative rounded-3xl border border-[#E8E0D4] bg-white p-4 sm:p-5 shadow-[0_3px_14px_rgba(41,37,36,0.03)] transition hover:border-[#D7CCBC] hover:shadow-[0_6px_22px_rgba(41,37,36,0.06)]"
     >
       <div className="flex flex-col gap-3">
-        {/* Top meta pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cat.badgeClass}`}
-          >
-            {cat.shortLabel}
-          </span>
-
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F0E8] px-2.5 py-0.5 text-[11px] font-medium text-[#6B635B]">
-            <Clock className="h-3 w-3" />
-            {task.estimatedMinutes}m
-          </span>
-
-          {task.urgency === "now" && (
-            <span className="inline-flex items-center rounded-full bg-[#F7E8E1] px-2.5 py-0.5 text-[11px] font-semibold text-[#A35235]">
-              Priority now
-            </span>
-          )}
-
-          {task.isInvisibleLabor && (
+        {/* Top meta pills + subtle Edit button */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span
-              title="Invisible mental-load work is recognized and weighted fairly"
-              className="inline-flex items-center gap-1 rounded-full border border-[#DDD2E9] bg-[#F3EEF8] px-2.5 py-0.5 text-[11px] font-medium text-[#60497A]"
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cat.badgeClass}`}
             >
-              <Eye className="h-3 w-3" />
-              Invisible Load
+              {cat.shortLabel}
             </span>
-          )}
 
-          {task.bonusAppreciation && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#E7D4B5] bg-[#FCF4E4] px-2.5 py-0.5 text-[11px] font-medium text-[#8C6626]">
-              <HeartHandshake className="h-3 w-3" />
-              Bonus Appreciation
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F0E8] px-2.5 py-0.5 text-[11px] font-medium text-[#6B635B]">
+              <Clock className="h-3 w-3" />
+              {task.estimatedMinutes}m
             </span>
-          )}
+
+            {task.urgency === "now" && (
+              <span className="inline-flex items-center rounded-full bg-[#F7E8E1] px-2.5 py-0.5 text-[11px] font-semibold text-[#A35235]">
+                Priority now
+              </span>
+            )}
+
+            {task.isInvisibleLabor && (
+              <span
+                title="Invisible mental-load work is recognized and weighted fairly"
+                className="inline-flex items-center gap-1 rounded-full border border-[#DDD2E9] bg-[#F3EEF8] px-2.5 py-0.5 text-[11px] font-medium text-[#60497A]"
+              >
+                <Eye className="h-3 w-3" />
+                Invisible Load
+              </span>
+            )}
+
+            {task.bonusAppreciation && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#E7D4B5] bg-[#FCF4E4] px-2.5 py-0.5 text-[11px] font-medium text-[#8C6626]">
+                <HeartHandshake className="h-3 w-3" />
+                Bonus Appreciation
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => onEdit(task)}
+            title="Edit or delete task"
+            aria-label={`Edit ${task.title}`}
+            className="shrink-0 rounded-xl p-1.5 text-[#8C837A] transition hover:bg-[#F5F0E8] hover:text-[#292524] cursor-pointer"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         {/* Title */}

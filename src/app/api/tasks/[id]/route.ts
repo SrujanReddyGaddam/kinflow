@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { updateTaskStatusAction } from "@/lib/kinflow-service";
-import { TASK_STATUSES } from "@/lib/types";
+import {
+  deleteTaskAction,
+  updateTaskStatusAction,
+} from "@/lib/kinflow-service";
+import { TASK_CATEGORIES, TASK_STATUSES, TASK_URGENCIES } from "@/lib/types";
 
 const PatchTaskSchema = z.object({
-  status: z.enum(TASK_STATUSES),
+  title: z.string().min(1).max(140).optional(),
+  category: z.enum(TASK_CATEGORIES).optional(),
+  estimatedMinutes: z.number().int().min(5).max(240).optional(),
+  baseEffortPoints: z.number().int().min(5).max(50).optional(),
+  isInvisibleLabor: z.boolean().optional(),
+  urgency: z.enum(TASK_URGENCIES).optional(),
+  status: z.enum(TASK_STATUSES).optional(),
   assignedToMemberId: z.string().nullable().optional(),
+  rebalanceIfAuto: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -18,15 +28,14 @@ export async function PATCH(
     const parsed = PatchTaskSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid task update payload" },
+        { error: "Invalid task update payload", details: parsed.error.flatten() },
         { status: 400 }
       );
     }
 
     const dashboard = await updateTaskStatusAction({
       taskId: id,
-      status: parsed.data.status,
-      assignedToMemberId: parsed.data.assignedToMemberId,
+      ...parsed.data,
     });
 
     if (!dashboard) {
@@ -38,6 +47,26 @@ export async function PATCH(
     console.error("PATCH /api/tasks/[id] error:", error);
     return NextResponse.json(
       { error: "Failed to update task" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const dashboard = await deleteTaskAction(id);
+    if (!dashboard) {
+      return NextResponse.json({ error: "Task not found" }, { status: 404 });
+    }
+    return NextResponse.json({ dashboard });
+  } catch (error) {
+    console.error("DELETE /api/tasks/[id] error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete task" },
       { status: 500 }
     );
   }

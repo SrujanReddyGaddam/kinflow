@@ -1,0 +1,351 @@
+"use client";
+
+import { useState } from "react";
+import { motion } from "framer-motion";
+import { X, Trash2, Sparkles, Eye, Clock, Check } from "lucide-react";
+import {
+  CATEGORY_META,
+  MemberDTO,
+  TASK_CATEGORIES,
+  TASK_URGENCIES,
+  TaskCategory,
+  TaskDTO,
+  TaskUrgency,
+} from "@/lib/types";
+
+export interface TaskEditorSavePayload {
+  title: string;
+  category: TaskCategory;
+  estimatedMinutes: number;
+  urgency: TaskUrgency;
+  isInvisibleLabor: boolean;
+  assignedToMemberId: string | null; // null = auto-balance
+}
+
+interface TaskEditorModalProps {
+  mode: "create" | "edit";
+  task?: TaskDTO | null;
+  members: MemberDTO[];
+  activeMemberId: string;
+  onSave: (payload: TaskEditorSavePayload) => Promise<void>;
+  onDelete?: (taskId: string) => Promise<void>;
+  onClose: () => void;
+}
+
+const MINUTE_OPTIONS = [5, 10, 15, 20, 30, 45, 60];
+
+const URGENCY_LABELS: Record<TaskUrgency, { label: string; hint: string }> = {
+  now: { label: "Now", hint: "Immediate" },
+  today: { label: "Today", hint: "Sometime today" },
+  flexible: { label: "Flexible", hint: "Whenever" },
+};
+
+export function TaskEditorModal({
+  mode,
+  task,
+  members,
+  activeMemberId,
+  onSave,
+  onDelete,
+  onClose,
+}: TaskEditorModalProps) {
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [category, setCategory] = useState<TaskCategory>(
+    task?.category ?? "kitchen"
+  );
+  const [estimatedMinutes, setEstimatedMinutes] = useState<number>(
+    task?.estimatedMinutes ?? 15
+  );
+  const [urgency, setUrgency] = useState<TaskUrgency>(task?.urgency ?? "today");
+  const [isInvisibleLabor, setIsInvisibleLabor] = useState<boolean>(
+    task?.isInvisibleLabor ?? false
+  );
+  const [assignedToMemberId, setAssignedToMemberId] = useState<string | null>(
+    mode === "edit" ? (task?.assignedToMemberId ?? null) : activeMemberId
+  );
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSave({
+        title: title.trim(),
+        category,
+        estimatedMinutes,
+        urgency,
+        isInvisibleLabor,
+        assignedToMemberId,
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!task || !onDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(task.id);
+      onClose();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#292524]/40 p-4 backdrop-blur-xs">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl border border-[#E8E0D4] bg-[#FAF7F2] p-6 shadow-2xl"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close task editor"
+          className="absolute right-4 top-4 rounded-full p-2 text-[#78716C] hover:bg-[#EDE6DA] cursor-pointer"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        <h2 className="text-lg font-semibold text-[#292524]">
+          {mode === "create" ? "Add a Simple Task" : "Edit Task"}
+        </h2>
+        <p className="mt-0.5 text-xs text-[#78716C]">
+          {mode === "create"
+            ? "Add a task directly to yourself, a family member, or let KinFlow gently balance it."
+            : "Adjust details, timing, or who's holding this task."}
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          {/* Title */}
+          <div>
+            <label
+              htmlFor="task-title-input"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#57534E]"
+            >
+              Task
+            </label>
+            <input
+              id="task-title-input"
+              type="text"
+              autoFocus
+              required
+              maxLength={140}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Take out recycling, wipe high chair, pick up milk"
+              className="w-full rounded-2xl border border-[#E5DDD0] bg-white px-4 py-2.5 text-sm text-[#292524] placeholder:text-[#9A9188] focus:border-[#557761] focus:outline-none"
+            />
+          </div>
+
+          {/* Category */}
+          <div>
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+              Category
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {TASK_CATEGORIES.map((cat) => {
+                const meta = CATEGORY_META[cat];
+                const selected = category === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategory(cat)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                      selected
+                        ? `${meta.badgeClass} ring-2 ring-[#557761]/25`
+                        : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                    }`}
+                  >
+                    {meta.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Estimated Minutes + Urgency */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                <Clock className="h-3.5 w-3.5 text-[#58678C]" />
+                Est. Time
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {MINUTE_OPTIONS.map((m) => {
+                  const selected = estimatedMinutes === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setEstimatedMinutes(m)}
+                      className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        selected
+                          ? "border-[#58678C] bg-[#ECEFF6] text-[#3A4A70]"
+                          : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                      }`}
+                    >
+                      {m}m
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                Urgency
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {TASK_URGENCIES.map((u) => {
+                  const selected = urgency === u;
+                  return (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setUrgency(u)}
+                      className={`rounded-xl border px-2 py-2 text-center text-xs font-semibold transition cursor-pointer ${
+                        selected
+                          ? u === "now"
+                            ? "border-[#C47457] bg-[#F7E8E1] text-[#9A4E34]"
+                            : "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
+                          : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                      }`}
+                    >
+                      {URGENCY_LABELS[u].label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Assign To (Direct OR Auto-Balance) */}
+          <div>
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+              Assign To
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {members.map((m) => {
+                const selected = assignedToMemberId === m.id;
+                const isMe = m.id === activeMemberId;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setAssignedToMemberId(m.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      selected
+                        ? "border-[#292524] bg-[#292524] text-white"
+                        : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: m.avatarColor }}
+                    />
+                    {m.name}
+                    {isMe ? " (Me)" : ""}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setAssignedToMemberId(null)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  assignedToMemberId === null
+                    ? "border-[#557761] bg-[#E6EFE9] text-[#2F5D44]"
+                    : "border-[#E5DDD0] bg-white text-[#57534E] hover:border-[#CFC5B6]"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Auto-balance
+              </button>
+            </div>
+          </div>
+
+          {/* Invisible Mental Load Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsInvisibleLabor((v) => !v)}
+            className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition cursor-pointer ${
+              isInvisibleLabor
+                ? "border-[#D1C1E3] bg-[#F3EEF8]"
+                : "border-[#E8E0D4] bg-white hover:border-[#D6CCBE]"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <Eye
+                className={`h-4 w-4 ${
+                  isInvisibleLabor ? "text-[#60497A]" : "text-[#8C837A]"
+                }`}
+              />
+              <div>
+                <p className="text-xs font-semibold text-[#292524]">
+                  Invisible Mental Load
+                </p>
+                <p className="text-[11px] text-[#78716C]">
+                  Scheduling, bills, planning, or tracking supplies (+15% hidden equity)
+                </p>
+              </div>
+            </div>
+            <span
+              className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${
+                isInvisibleLabor
+                  ? "border-[#60497A] bg-[#60497A] text-white"
+                  : "border-[#CFC5B6] bg-[#FAF7F2]"
+              }`}
+            >
+              {isInvisibleLabor && <Check className="h-3.5 w-3.5" />}
+            </span>
+          </button>
+
+          {/* Footer actions */}
+          <div className="flex items-center justify-between gap-2 pt-2">
+            {mode === "edit" && task && onDelete ? (
+              <button
+                type="button"
+                disabled={deleting || saving}
+                onClick={handleDelete}
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E8D2C6] bg-[#FAF0EA] px-3.5 py-2 text-xs font-semibold text-[#9A4E34] transition hover:bg-[#F4E2D8] disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deleting ? "Removing…" : "Delete"}
+              </button>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-2xl border border-[#E5DDD0] bg-white px-4 py-2 text-xs font-semibold text-[#57534E] hover:bg-[#F3ECE2] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || !title.trim()}
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#557761] px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#466451] disabled:opacity-50 cursor-pointer"
+              >
+                {saving
+                  ? "Saving…"
+                  : mode === "create"
+                    ? "Add Task"
+                    : "Save Changes"}
+              </button>
+            </div>
+          </div>
+        </form>
+      </motion.div>
+    </div>
+  );
+}

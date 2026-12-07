@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Heart, Send, Clock, Eye, Sparkles } from "lucide-react";
+import { Heart, Send, Clock, Eye, Sparkles, Pencil } from "lucide-react";
 import {
   CATEGORY_META,
   DailyCheckInDTO,
@@ -19,6 +19,7 @@ interface HouseholdFlowSectionProps {
   tasks: TaskDTO[];
   gratitudePings: GratitudePingDTO[];
   onSendGratitude: (toMemberId: string, message: string) => Promise<void>;
+  onEditTask: (task: TaskDTO) => void;
 }
 
 const QUICK_THANK_YOUS = [
@@ -34,6 +35,7 @@ export function HouseholdFlowSection({
   tasks,
   gratitudePings,
   onSendGratitude,
+  onEditTask,
 }: HouseholdFlowSectionProps) {
   const [openComposerFor, setOpenComposerFor] = useState<string | null>(null);
   const [customMessage, setCustomMessage] = useState("");
@@ -229,10 +231,21 @@ export function HouseholdFlowSection({
                             )}
                           </div>
                         </div>
-                        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#78716C]">
-                          <Clock className="h-3 w-3" />
-                          {task.estimatedMinutes}m
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#78716C]">
+                            <Clock className="h-3 w-3" />
+                            {task.estimatedMinutes}m
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onEditTask(task)}
+                            title="Edit task"
+                            aria-label={`Edit ${task.title}`}
+                            className="rounded-lg p-1 text-[#9A9188] transition hover:bg-[#EDE6DA] hover:text-[#292524] cursor-pointer"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })
